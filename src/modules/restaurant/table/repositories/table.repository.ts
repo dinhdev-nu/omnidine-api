@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { ClientSession, FilterQuery, Model, Types } from "mongoose";
 import { BaseRepository, IBaseRepository } from "src/common/repositories/base.repository";
-import { Table, TableDocument, TableStatus } from "../schemas/table.schema";
+import { Table, TableReadModel, TableDocument, TableStatus } from "../schemas/table.schema";
 
 const ACTIVE_ORDER_STATUSES = [
     "pending",
@@ -38,49 +38,49 @@ export interface IUpdateTablePayload {
     notes?: string | null;
 }
 
-export interface ITableRepository extends IBaseRepository<TableDocument> {
+export interface ITableRepository extends IBaseRepository<Table> {
     countByRestaurant(restaurantId: Types.ObjectId): Promise<number>;
     listByRestaurant(
         restaurantId: Types.ObjectId,
         filters?: ITableQueryFilters,
-    ): Promise<TableDocument[]>;
+    ): Promise<TableReadModel[]>;
     findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
-    ): Promise<TableDocument | null>;
-    findByQrCode(qrCode: string): Promise<TableDocument | null>;
+    ): Promise<TableReadModel | null>;
+    findByQrCode(qrCode: string): Promise<TableReadModel | null>;
     findByTableNumber(
         restaurantId: Types.ObjectId,
         tableNumber: string,
         excludeTableId?: Types.ObjectId,
-    ): Promise<TableDocument | null>;
+    ): Promise<TableReadModel | null>;
     createOne(data: Partial<Table>): Promise<TableDocument>;
     updateInRestaurant(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         data: IUpdateTablePayload,
-    ): Promise<TableDocument | null>;
+    ): Promise<TableReadModel | null>;
     updateStatus(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         status: TableStatus,
         options?: { session?: ClientSession },
-    ): Promise<TableDocument | null>;
+    ): Promise<TableReadModel | null>;
     occupyIfAvailable(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         options?: { session?: ClientSession },
-    ): Promise<TableDocument | null>;
+    ): Promise<TableReadModel | null>;
     toggleActive(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         isActive: boolean,
-    ): Promise<TableDocument | null>;
+    ): Promise<TableReadModel | null>;
     updateQrCode(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         qrCode: string,
-    ): Promise<TableDocument | null>;
+    ): Promise<TableReadModel | null>;
     deleteInRestaurant(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
@@ -90,12 +90,12 @@ export interface ITableRepository extends IBaseRepository<TableDocument> {
 
 @Injectable()
 export class TableRepository
-    extends BaseRepository<TableDocument>
+    extends BaseRepository<Table>
     implements ITableRepository
 {
     constructor(
         @InjectModel(Table.name)
-        private readonly tableModel: Model<TableDocument>,
+        private readonly tableModel: Model<Table>,
     ) {
         super(tableModel);
     }
@@ -107,8 +107,8 @@ export class TableRepository
     async listByRestaurant(
         restaurantId: Types.ObjectId,
         filters: ITableQueryFilters = {},
-    ): Promise<TableDocument[]> {
-        const query: FilterQuery<TableDocument> = {
+    ): Promise<TableReadModel[]> {
+        const query: FilterQuery<Table> = {
             restaurant_id: restaurantId,
         };
 
@@ -131,36 +131,36 @@ export class TableRepository
         return this.tableModel
             .find(query)
             .sort({ table_number: 1, created_at: 1 })
-            .lean()
-            .exec() as Promise<TableDocument[]>;
+            .lean<TableReadModel[]>()
+            .exec();
     }
 
     async findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
-    ): Promise<TableDocument | null> {
+    ): Promise<TableReadModel | null> {
         return this.tableModel
             .findOne({
                 _id: tableId,
                 restaurant_id: restaurantId,
             })
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
-    async findByQrCode(qrCode: string): Promise<TableDocument | null> {
+    async findByQrCode(qrCode: string): Promise<TableReadModel | null> {
         return this.tableModel
             .findOne({ qr_code: qrCode })
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
     async findByTableNumber(
         restaurantId: Types.ObjectId,
         tableNumber: string,
         excludeTableId?: Types.ObjectId,
-    ): Promise<TableDocument | null> {
-        const query: FilterQuery<TableDocument> = {
+    ): Promise<TableReadModel | null> {
+        const query: FilterQuery<Table> = {
             restaurant_id: restaurantId,
             table_number: tableNumber,
         };
@@ -171,19 +171,19 @@ export class TableRepository
 
         return this.tableModel
             .findOne(query)
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
     async createOne(data: Partial<Table>): Promise<TableDocument> {
-        return this.tableModel.create(data) as Promise<TableDocument>;
+        return this.tableModel.create(data);
     }
 
     async updateInRestaurant(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         data: IUpdateTablePayload,
-    ): Promise<TableDocument | null> {
+    ): Promise<TableReadModel | null> {
         return this.tableModel
             .findOneAndUpdate(
                 {
@@ -195,8 +195,8 @@ export class TableRepository
                 },
                 { new: true },
             )
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
     async updateStatus(
@@ -204,7 +204,7 @@ export class TableRepository
         tableId: Types.ObjectId,
         status: TableStatus,
         options?: { session?: ClientSession },
-    ): Promise<TableDocument | null> {
+    ): Promise<TableReadModel | null> {
         return this.tableModel
             .findOneAndUpdate(
                 {
@@ -216,15 +216,15 @@ export class TableRepository
                 },
                 { new: true, session: options?.session ?? null },
             )
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
     async occupyIfAvailable(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         options?: { session?: ClientSession },
-    ): Promise<TableDocument | null> {
+    ): Promise<TableReadModel | null> {
         return this.tableModel
             .findOneAndUpdate(
                 {
@@ -238,15 +238,15 @@ export class TableRepository
                 },
                 { new: true, session: options?.session ?? null },
             )
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
     async toggleActive(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         isActive: boolean,
-    ): Promise<TableDocument | null> {
+    ): Promise<TableReadModel | null> {
         return this.tableModel
             .findOneAndUpdate(
                 {
@@ -258,15 +258,15 @@ export class TableRepository
                 },
                 { new: true },
             )
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
     async updateQrCode(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
         qrCode: string,
-    ): Promise<TableDocument | null> {
+    ): Promise<TableReadModel | null> {
         return this.tableModel
             .findOneAndUpdate(
                 {
@@ -278,8 +278,8 @@ export class TableRepository
                 },
                 { new: true },
             )
-            .lean()
-            .exec() as Promise<TableDocument | null>;
+            .lean<TableReadModel | null>()
+            .exec();
     }
 
     async deleteInRestaurant(

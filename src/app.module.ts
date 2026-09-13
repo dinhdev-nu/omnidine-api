@@ -9,7 +9,6 @@ import { MongoModule } from './databases/mongo/mongo.module';
 import { RestaurantModule } from './modules/restaurant/restaurant.module';
 import { OrderModule } from './modules/order/order.module';
 import { PaymentModule } from './modules/payment/payment.module';
-import { SseModule } from './shared/realtime/sse.module';
 import { AppConfigModule } from './config/config.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { AllExceptionFilter } from './common/filters/all-exception.filter';
@@ -49,7 +48,6 @@ import { PermissionGuard } from './common/guards/permission.guard';
     QueueModule,
 
     HealthModule,
-    SseModule,
     AuthModule,
     PaymentModule,
     OrderModule,

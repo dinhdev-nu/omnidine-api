@@ -4,7 +4,7 @@ import { ClientSession, FilterQuery, Model, Types } from 'mongoose';
 import { BaseRepository, IBaseRepository } from 'src/common/repositories/base.repository';
 import {
   Payment,
-  PaymentDocument,
+  PaymentReadModel, PaymentDocument,
   PaymentStatus,
   SETTLED_PAYMENT_STATUSES,
 } from '../schemas/payment.schema';
@@ -16,22 +16,22 @@ export interface IPaymentSettlementSummary {
   net_paid: number;
 }
 
-export interface IPaymentRepository extends IBaseRepository<PaymentDocument> {
+export interface IPaymentRepository extends IBaseRepository<Payment> {
   findByRestaurantAndIdempotencyKey(
     restaurantId: Types.ObjectId,
     idempotencyKey: string,
     options?: { session?: ClientSession },
-  ): Promise<PaymentDocument | null>;
+  ): Promise<PaymentReadModel | null>;
   findByIdInOrder(
     restaurantId: Types.ObjectId,
     orderId: Types.ObjectId,
     paymentId: Types.ObjectId,
     options?: { session?: ClientSession },
-  ): Promise<PaymentDocument | null>;
+  ): Promise<PaymentReadModel | null>;
   listByOrder(
     restaurantId: Types.ObjectId,
     orderId: Types.ObjectId,
-  ): Promise<PaymentDocument[]>;
+  ): Promise<PaymentReadModel[]>;
   createOne(
     data: Partial<Payment>,
     options?: { session?: ClientSession },
@@ -46,7 +46,7 @@ export interface IPaymentRepository extends IBaseRepository<PaymentDocument> {
     paymentId: Types.ObjectId,
     data: Partial<Payment>,
     options?: { session?: ClientSession },
-  ): Promise<PaymentDocument | null>;
+  ): Promise<PaymentReadModel | null>;
   updateManyByIds(
     ids: Types.ObjectId[],
     data: Partial<Payment>,
@@ -56,12 +56,12 @@ export interface IPaymentRepository extends IBaseRepository<PaymentDocument> {
 
 @Injectable()
 export class PaymentRepository
-  extends BaseRepository<PaymentDocument>
+  extends BaseRepository<Payment>
   implements IPaymentRepository
 {
   constructor(
     @InjectModel(Payment.name)
-    private readonly paymentModel: Model<PaymentDocument>,
+    private readonly paymentModel: Model<Payment>,
   ) {
     super(paymentModel);
   }
@@ -84,7 +84,7 @@ export class PaymentRepository
     restaurantId: Types.ObjectId,
     idempotencyKey: string,
     options?: { session?: ClientSession },
-  ): Promise<PaymentDocument | null> {
+  ): Promise<PaymentReadModel | null> {
     const query = this.paymentModel.findOne({
       restaurant_id: restaurantId,
       idempotency_key: idempotencyKey,
@@ -94,7 +94,7 @@ export class PaymentRepository
       query.session(options.session);
     }
 
-    return query.lean().exec() as Promise<PaymentDocument | null>;
+    return query.lean<PaymentReadModel | null>().exec();
   }
 
   async findByIdInOrder(
@@ -102,7 +102,7 @@ export class PaymentRepository
     orderId: Types.ObjectId,
     paymentId: Types.ObjectId,
     options?: { session?: ClientSession },
-  ): Promise<PaymentDocument | null> {
+  ): Promise<PaymentReadModel | null> {
     const query = this.paymentModel.findOne({
       _id: paymentId,
       order_id: orderId,
@@ -113,21 +113,21 @@ export class PaymentRepository
       query.session(options.session);
     }
 
-    return query.lean().exec() as Promise<PaymentDocument | null>;
+    return query.lean<PaymentReadModel | null>().exec();
   }
 
   async listByOrder(
     restaurantId: Types.ObjectId,
     orderId: Types.ObjectId,
-  ): Promise<PaymentDocument[]> {
+  ): Promise<PaymentReadModel[]> {
     return this.paymentModel
       .find({
         restaurant_id: restaurantId,
         order_id: orderId,
       })
       .sort({ created_at: 1 })
-      .lean()
-      .exec() as Promise<PaymentDocument[]>;
+      .lean<PaymentReadModel[]>()
+      .exec();
   }
 
   async createOne(
@@ -135,28 +135,28 @@ export class PaymentRepository
     options?: { session?: ClientSession },
   ): Promise<PaymentDocument> {
     if (!options?.session) {
-      return this.paymentModel.create(data) as Promise<PaymentDocument>;
+      return this.paymentModel.create(data);
     }
 
     const docs = await this.paymentModel.create([data], {
       session: options.session,
     });
 
-    return docs[0] as PaymentDocument;
+    return docs[0];
   }
 
   async aggregateSettlementByOrder(
     orderId: Types.ObjectId,
     options?: { session?: ClientSession },
   ): Promise<IPaymentSettlementSummary> {
-    const match: FilterQuery<PaymentDocument> = {
+    const match: FilterQuery<Payment> = {
       order_id: orderId,
     };
 
     const settledStatuses = SETTLED_PAYMENT_STATUSES;
     const refundedStatuses = [PaymentStatus.REFUNDED, PaymentStatus.PARTIALLY_REFUNDED];
 
-    const query = this.paymentModel.aggregate([
+    const query = this.paymentModel.aggregate<Pick<IPaymentSettlementSummary, 'total_settled' | 'total_refunded' | 'pending_hold'>>([
       { $match: match },
       {
         $group: {
@@ -205,7 +205,7 @@ export class PaymentRepository
     paymentId: Types.ObjectId,
     data: Partial<Payment>,
     options?: { session?: ClientSession },
-  ): Promise<PaymentDocument | null> {
+  ): Promise<PaymentReadModel | null> {
     return this.paymentModel
       .findOneAndUpdate(
         {
@@ -216,8 +216,8 @@ export class PaymentRepository
         { $set: data },
         { new: true, session: options?.session ?? null },
       )
-      .lean()
-      .exec() as Promise<PaymentDocument | null>;
+      .lean<PaymentReadModel | null>()
+      .exec();
   }
 
   private round2(value: number): number {

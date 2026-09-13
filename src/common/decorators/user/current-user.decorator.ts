@@ -1,7 +1,7 @@
 import { createParamDecorator, ExecutionContext } from "@nestjs/common";
 import { Request } from "express";
 import { USER_PAYLOAD } from "src/common/guards/jwt-auth.guard";
-import { AccessTokenPayload } from "src/modules/auth/auth.service"
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 
 
 type UserParamKey = keyof AccessTokenPayload;

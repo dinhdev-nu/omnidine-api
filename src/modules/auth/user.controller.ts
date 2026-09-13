@@ -1,3 +1,4 @@
+import { ParseObjectIdPipe } from 'src/common/pipes/parse-id.pipe';
 import { Body, Controller, Get, Patch } from "@nestjs/common";
 import {
     ApiTags, ApiOperation, ApiBearerAuth,
@@ -11,22 +12,19 @@ import { UpdateUserPreferencesDTO, UpdateUserProfileDTO } from "./dto/user.dto";
 import { swWrap } from "src/common/swagger/api-response.util";
 
 const USER_SCHEMA = {
-    _id:                { type: 'string',  example: '664f1a2b3c4d5e6f7a8b9c0d' },
+    id:                { type: 'string',  example: '664f1a2b3c4d5e6f7a8b9c0d' },
     email:              { type: 'string',  example: 'alice@example.com' },
     phone:              { type: 'string',  nullable: true, example: '+84901234567' },
     full_name:          { type: 'string',  example: 'Nguyen Thi Alice' },
     avatar_url:         { type: 'string',  nullable: true, example: null },
-    date_of_birth:      { type: 'string',  nullable: true, example: '1995-06-15' },
+    date_of_birth:      { type: 'string',  nullable: true, format: 'date-time', example: '1995-06-15T00:00:00.000Z' },
     gender:             { type: 'string',  nullable: true, enum: ['male', 'female', 'other'], example: 'female' },
     system_role:        { type: 'string',  enum: ['admin', 'user'], example: 'user' },
     status:             { type: 'string',  enum: ['active', 'inactive', 'banned', 'pending'], example: 'active' },
     email_verified_at:  { type: 'string',  nullable: true, format: 'date-time', example: '2026-03-10T08:35:00.000Z' },
     phone_verified_at:  { type: 'string',  nullable: true, format: 'date-time', example: '2026-03-10T09:00:00.000Z' },
     last_login_at:      { type: 'string',  nullable: true, format: 'date-time', example: '2026-03-13T08:00:00.000Z' },
-    last_login_ip:      { type: 'string',  nullable: true, example: '14.240.102.55' },
     two_factor_enabled: { type: 'boolean', example: false },
-    is_email_verified:  { type: 'boolean', example: true,  description: 'Virtual field' },
-    is_phone_verified:  { type: 'boolean', example: true,  description: 'Virtual field' },
     preferences: {
         type: 'object',
         properties: {
@@ -62,7 +60,7 @@ export class UserController {
     })
     @Get("/me")
     async getProfile(
-        @CurrentUser('sub') userId: Types.ObjectId
+        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId
     ) {
         return this.userService.getUserProfile(userId)
     }
@@ -73,11 +71,11 @@ export class UserController {
     })
     @ApiOkResponse({
         description: 'Updated user profile',
-        schema: swWrap({ type: 'object', properties: USER_SCHEMA }),
+        schema: swWrap({ type: 'object', properties: { updated: { type: 'boolean', example: true }, user: { type: 'object', properties: USER_SCHEMA } } }),
     })
     @Patch("/me")
     async updateProfile(
-        @CurrentUser('sub') userId: Types.ObjectId,
+        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId,
         @Body() dto: UpdateUserProfileDTO
     ) {
         return this.userService.updateUserProfile(userId, dto)
@@ -96,11 +94,11 @@ export class UserController {
     })
     @ApiOkResponse({
         description: 'Avatar updated successfully',
-        schema: swWrap({ type: 'object', properties: { updated: { type: 'boolean', example: true }, user: { type: 'object', properties: USER_SCHEMA } } }),
+        schema: swWrap({ type: 'boolean', example: true }),
     })
     @Patch("/me/avatar")
     async updateAvatar(
-        @CurrentUser('sub') userId: Types.ObjectId,
+        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId,
         @Body('avatar_url') avatarUrl: string
     ) {
         return this.userService.updateAvatar(userId, avatarUrl)
@@ -115,22 +113,14 @@ export class UserController {
         schema: swWrap({
             type: 'object',
             properties: {
-                language: { type: 'string', enum: ['vi', 'en'], example: 'vi' },
-                theme:    { type: 'string', enum: ['light', 'dark', 'system'], example: 'dark' },
-                notifications: {
-                    type: 'object',
-                    properties: {
-                        email: { type: 'boolean', example: true },
-                        sms:   { type: 'boolean', example: true },
-                        push:  { type: 'boolean', example: false },
-                    },
-                },
+                updated: { type: 'boolean', example: true },
+                preferences: USER_SCHEMA.preferences,
             },
         }),
     })
     @Patch("/me/preferences")
     async updatePreferences(
-        @CurrentUser('sub') userId: Types.ObjectId,
+        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId,
         @Body() dto: UpdateUserPreferencesDTO
     ) {
         return this.userService.updateUserPreferences(userId, dto)

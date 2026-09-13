@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 
@@ -30,14 +31,6 @@ export class UserPreferences {
 @Schema({
   collection: 'users',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-      delete ret.__v;
-      delete ret.password_hash;
-      return ret;
-    },
-  },
 })
 export class User {
   @Prop({
@@ -105,8 +98,8 @@ export class User {
   @Prop({ type: Date, default: null, index: true })
   deleted_at: Date | null;
 
-  created_at: Date;
-  updated_at: Date;
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
@@ -120,3 +113,4 @@ UserSchema.virtual('is_email_verified').get(function (this: UserDocument) {
 UserSchema.virtual('is_phone_verified').get(function (this: UserDocument) {
   return this.phone_verified_at !== null;
 });
+export type UserReadModel = MongoReadModel<User>;

@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types }     from 'mongoose';
 
@@ -59,16 +60,6 @@ export const StaffPermissionsSchema = SchemaFactory.createForClass(StaffPermissi
 @Schema({
   collection: 'staff',
   timestamps : { createdAt: 'created_at', updatedAt: 'updated_at' },
-  toJSON: {
-    virtuals : true,
-    transform : (_doc, ret: any) => {
-      ret.id = ret._id;
-      delete ret._id;
-      delete ret.__v;
-      return ret;
-    },
-  },
-  toObject: { virtuals: true },
 })
 export class Staff {
   @Prop({
@@ -145,8 +136,8 @@ export class Staff {
   @Prop({ type: Date, default: null, index: true })
   deleted_at: Date | null;
 
-  created_at: Date;
-  updated_at: Date;
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const StaffSchema = SchemaFactory.createForClass(Staff);
@@ -163,3 +154,4 @@ StaffSchema.index(
 );
  
 StaffSchema.index({ restaurant_id: 1, status: 1 });
+export type StaffReadModel = MongoReadModel<Staff>;

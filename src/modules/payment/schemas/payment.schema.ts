@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
@@ -74,14 +75,6 @@ export const PAYMENT_NUMBER_SEQ_PADDING = 4;
 @Schema({
   collection: 'payments',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-        ret.id = ret._id.toString();
-        delete ret.__v;
-        return ret;
-    }
-  }
 })
 export class Payment {
   @Prop({
@@ -222,6 +215,8 @@ export class Payment {
     default: null,
   })
   notes: string | null;
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
@@ -260,3 +255,4 @@ PaymentSchema.index(
   { restaurant_id: 1, created_at: 1 },
   { name: 'idx_payment_date' },
 );
+export type PaymentReadModel = MongoReadModel<Payment>;

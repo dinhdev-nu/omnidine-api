@@ -30,7 +30,7 @@ implements NestInterceptor<T, ApiSuccessResponse<T>> {
 
         const correlationId = req[CORRELATION_ID_HEADER] || 'N/A';
 
-        // SSE ,...
+        // Handlers with their own response format can bypass the envelope.
         if ( isBypass ) return next.handle()
 
         return next.handle().pipe(

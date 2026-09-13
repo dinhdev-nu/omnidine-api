@@ -12,10 +12,8 @@ import { Observable } from "rxjs";
 import Redis from "ioredis";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import { AppConfigService } from "src/config/config.service";
-import {
-    AccessTokenPayload,
-    JWT_BLACKLIST_PREFIX,
-} from "src/modules/auth/auth.service";
+import { JWT_BLACKLIST_PREFIX } from "src/modules/auth/auth.service";
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import { USER_PAYLOAD } from "src/common/guards/jwt-auth.guard";
 
 @Injectable()

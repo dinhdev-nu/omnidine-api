@@ -1,3 +1,20 @@
+import {
+  toStaffCreateResponse,
+  toStaffListResponse,
+  toStaffDetailResponse,
+  toUpdatedStaffResponse,
+  toStaffPermissionsResponse,
+} from './mappers/staff-response.mapper';
+import type {
+  StaffListResponse,
+  StaffDetailResponse,
+} from './mappers/staff-response.mapper';
+import type {
+  StaffCreateResponseDto,
+  UpdateStaffInfoResponseDto,
+} from './dto/staff.dto';
+import { responseCacheKey } from 'src/common/utils/response.util';
+import type { CachedStaff, StaffLookup } from './types/staff-cache.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import Redis from "ioredis";
@@ -17,7 +34,6 @@ import {
 } from "./repositories/staff.repository";
 import {
     Staff,
-    StaffDocument,
     StaffPermissionKey,
     StaffPermissions,
     StaffStatus,
@@ -32,13 +48,12 @@ import {
     UpdateStaffPermissionsDto,
     UpdateStaffStatusDto,
 } from "./dto/staff.dto";
-import { ObjectUtil } from "src/common/utils/object.util";
 import { IOrderRepository } from "../../order/repositories/order.repository";
 import { ObjectIdUtil } from "src/common/utils/object-id.util";
 
 const CACHE_STAFF_DETAIL_KEY_PREFIX = "staff:";
 const CACHE_STAFF_DETAIL_TTL_SECONDS = 300;
-const CACHE_STAFF_LIST_KEY_PREFIX = "staff:list:";
+const CACHE_STAFF_LIST_KEY_PREFIX = responseCacheKey("staff:list:");
 const CACHE_STAFF_LIST_TTL_SECONDS = 60;
 const CACHE_STAFF_AUTH_KEY_PREFIX = "staff:auth:";
 const CACHE_STAFF_AUTH_TTL_SECONDS = 300;
@@ -69,7 +84,7 @@ export class StaffService {
         resId: Types.ObjectId,
         userId: Types.ObjectId,
         dto: CreateStaffDto,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<StaffCreateResponseDto> {
         await this.checkWriteRateLimit(
             resId.toString(),
             "Vui lòng cho 1 phút trước khi tiếp tục tạo nhân viên mới",
@@ -121,22 +136,13 @@ export class StaffService {
             userIds: [userId],
         });
 
-        return {
-            id: staff._id.toString(),
-            employee_code: staff.employee_code,
-            full_name: staff.full_name,
-            position: staff.position,
-            hire_date: staff.hire_date,
-            status: staff.status,
-            user_id: staff.user_id,
-            created_at: staff.created_at,
-        };
+        return toStaffCreateResponse(staff);
     }
 
     async listStaffs(
         resId: Types.ObjectId,
         query: ListStaffQuery,
-    ): Promise<IPaginatedResult<Record<string, unknown>>> {
+    ): Promise<IPaginatedResult<StaffListResponse>> {
         const { page = 1, limit = 50 } = query;
         const useCache = page === 1 && !query.status && !query.position;
 
@@ -144,7 +150,7 @@ export class StaffService {
         if (useCache) {
             const cached = await this.redis.get(cacheKey);
             if (cached) {
-                return JSON.parse(cached) as IPaginatedResult<Record<string, unknown>>;
+                return JSON.parse(cached) as IPaginatedResult<StaffListResponse>;
             }
         }
 
@@ -158,8 +164,8 @@ export class StaffService {
         const result = await this.staffRepository.findByRestaurantId(resId, filters);
         const totalPages = Math.max(Math.ceil(result.total / limit), 1);
 
-        const response: IPaginatedResult<Record<string, unknown>> = {
-            data: result.data.map((staff) => this.serializeStaffListRow(staff)),
+        const response: IPaginatedResult<StaffListResponse> = {
+            data: result.data.map((staff) => toStaffListResponse(staff)),
             pagination: {
                 page,
                 limit,
@@ -187,7 +193,7 @@ export class StaffService {
             requesterRole?: RestaurantRole;
             requesterUserId?: Types.ObjectId;
         } = {},
-    ): Promise<Record<string, unknown>> {
+    ): Promise<StaffDetailResponse> {
         const staff = await this.getStaffOrThrow(resId, staffId);
 
         const requesterRole = options.requesterRole;
@@ -203,19 +209,14 @@ export class StaffService {
 
         const includePermissions = Boolean(isPrivileged || isSelf);
 
-        const src = this.toPlainObject(staff);
-
-        return ObjectUtil.omit(
-            src,
-            includePermissions ? [] : ["permissions"],
-        );
+        return toStaffDetailResponse(staff, includePermissions);
     }
 
     async updateStaffInfo(
         resId: Types.ObjectId,
         staffId: Types.ObjectId,
         dto: UpdateStaffDto,
-    ): Promise<{ updated: boolean; staff: Record<string, unknown> }> {
+    ): Promise<UpdateStaffInfoResponseDto> {
         await this.checkWriteRateLimit(
             resId.toString(),
             "Vui lòng cho 1 phút trước khi tiếp tục cập nhật thông tin nhân viên",
@@ -253,7 +254,7 @@ export class StaffService {
 
         return {
             updated: true,
-            staff: this.serializeStaffDetailRow(updated, true),
+            staff: toUpdatedStaffResponse(updated),
         };
     }
 
@@ -378,7 +379,7 @@ export class StaffService {
         resId: Types.ObjectId,
         staffId: Types.ObjectId,
         payload: UpdateStaffPermissionsDto,
-    ): Promise<{ updated: boolean; permissions: Record<string, boolean> }> {
+    ): Promise<{ updated: boolean; permissions: StaffPermissions }> {
         await this.checkWriteRateLimit(
             resId.toString(),
             "Vui lòng cho 1 phút trước khi tiếp tục cập nhật quyền hạn nhân viên",
@@ -421,7 +422,7 @@ export class StaffService {
 
         return {
             updated: true,
-            permissions: (updated.permissions ?? {}) as unknown as Record<string, boolean>,
+            permissions: toStaffPermissionsResponse(updated.permissions),
         };
     }
 
@@ -511,11 +512,11 @@ export class StaffService {
     async getStaffByUserOrThrow(
         resId: Types.ObjectId,
         userId: Types.ObjectId,
-    ): Promise<StaffDocument> {
+    ): Promise<StaffLookup> {
         const cacheKey = `${CACHE_STAFF_AUTH_KEY_PREFIX}${userId.toString()}:${resId.toString()}`;
         const cached = await this.redis.get(cacheKey);
         if (cached) {
-            const staff = JSON.parse(cached) as StaffDocument;
+            const staff = JSON.parse(cached) as CachedStaff;
             if (
                 ObjectIdUtil.isSameObjectId(ObjectIdUtil.toObjectId(staff.restaurant_id, "restaurant_id"), resId) &&
                 ObjectIdUtil.isSameObjectId(ObjectIdUtil.toObjectId(staff.user_id, "user_id"), userId) &&
@@ -548,11 +549,11 @@ export class StaffService {
     private async getStaffOrThrow(
         resId: Types.ObjectId,
         staffId: Types.ObjectId,
-    ): Promise<StaffDocument> {
+    ): Promise<StaffLookup> {
         const cacheKey = `${CACHE_STAFF_DETAIL_KEY_PREFIX}${staffId.toString()}`;
         const cached = await this.redis.get(cacheKey);
         if (cached) {
-            const staff = JSON.parse(cached) as StaffDocument;
+            const staff = JSON.parse(cached) as CachedStaff;
             if (ObjectIdUtil.isSameObjectId(ObjectIdUtil.toObjectId(staff.restaurant_id, "restaurant_id"), resId)) {
                 return staff;
             }
@@ -571,50 +572,6 @@ export class StaffService {
         await this.redis.set(cacheKey, JSON.stringify(staff), "EX", CACHE_STAFF_DETAIL_TTL_SECONDS);
 
         return staff;
-    }
-
-    private serializeStaffListRow(staff: StaffDocument): Record<string, unknown> {
-        const src = this.toPlainObject(staff);
-        return {
-            id: this.readEntityId(src),
-            employee_code: src.employee_code,
-            full_name: src.full_name,
-            email: src.email,
-            phone: src.phone,
-            position: src.position,
-            status: src.status,
-            hire_date: src.hire_date,
-            avatar_url: src.avatar_url,
-            user_id: src.user_id,
-            created_at: src.created_at,
-        };
-    }
-
-    private serializeStaffDetailRow(
-        staff: StaffDocument,
-        includePermissions: boolean,
-    ): Record<string, unknown> {
-        const src = this.toPlainObject(staff);
-        const base = {
-            id: this.readEntityId(src),
-            employee_code: src.employee_code,
-            full_name: src.full_name,
-            phone: src.phone,
-            email: src.email,
-            position: src.position,
-            hire_date: src.hire_date,
-            avatar_url: src.avatar_url,
-            status: src.status,
-            user_id: src.user_id,
-            created_at: src.created_at,
-            updated_at: src.updated_at,
-        } as Record<string, unknown>;
-
-        if (includePermissions) {
-            base.permissions = src.permissions ?? {};
-        }
-
-        return base;
     }
 
     private extractPermissionPatch(
@@ -638,7 +595,7 @@ export class StaffService {
         options: {
             staffId?: Types.ObjectId;
             list?: boolean;
-            userIds?: Types.ObjectId[];
+            userIds?: Array<Types.ObjectId | string>;
         },
     ): Promise<void> {
         const keys = new Set<string>();
@@ -672,7 +629,7 @@ export class StaffService {
         }
     }
 
-    private assertStaffCanEditSelf(staff: StaffDocument, userId: Types.ObjectId): void {
+    private assertStaffCanEditSelf(staff: StaffLookup, userId: Types.ObjectId): void {
         if (!userId) {
             throw new ForbiddenException(
                 ERROR_CODE.FORBIDDEN,
@@ -689,19 +646,6 @@ export class StaffService {
                 "Chỉ được thao tác trên tài khoản của chính mình",
             );
         }
-    }
-
-    private toPlainObject(staff: StaffDocument): Staff & { _id?: Types.ObjectId; id?: string } {
-        const asAny = staff as any;
-        if (typeof asAny.toObject === "function") {
-            return asAny.toObject();
-        }
-        return { ...asAny };
-    }
-
-    private readEntityId(entity: { id?: unknown; _id?: unknown }): string {
-        const id = (entity.id ?? entity._id) as Types.ObjectId | string | undefined;
-        return id ? String(id) : "";
     }
 
     private parseHireDate(value: Date | string): Date {

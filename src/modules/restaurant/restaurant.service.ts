@@ -1,13 +1,46 @@
+import {
+  toRestaurantResponse,
+  toRestaurantDetailsResponse,
+  toPublicRestaurantResponse,
+  toRestaurantOwnerListItemResponse,
+  toRestaurantSearchItemResponse,
+} from './mappers/restaurant-response.mapper';
+import { responseCacheKey } from 'src/common/utils/response.util';
+import { toJsonValue } from 'src/common/utils/json.util';
+import type {
+  CachedRestaurant,
+  RestaurantLookup,
+  PublicRestaurantResponse,
+  RestaurantOwnerListResponse,
+  RestaurantResponse,
+  RestaurantDetailsResponse,
+  RestaurantSearchResponse,
+} from './types/restaurant-read.types';
 import { Inject, Injectable } from "@nestjs/common";
 import Redis from "ioredis";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
-import { IRestaurantRepository, ISearchResult } from "./repositories/restaurant.repository";
-import { AddRestaurantGalleryImageDto, CreateRestaurantDto, SearchRestaurantDto, UpdateOperatingHoursDto, UpdateRestaurantCoverDto, UpdateRestaurantDto, UpdateRestaurantfinancialDto, UpdateRestaurantLogoDto, UpdateRestaurantSettingsDto } from "./dto/restaurant.dto";
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, TooManyRequestException } from "src/common/exceptions";
+import { IRestaurantRepository } from './repositories/restaurant.repository';
+import {
+  AddRestaurantGalleryImageDto,
+  CreateRestaurantDto,
+  SearchRestaurantDto,
+  UpdateOperatingHoursDto,
+  UpdateRestaurantCoverDto,
+  UpdateRestaurantDto,
+  UpdateRestaurantfinancialDto,
+  UpdateRestaurantLogoDto,
+  UpdateRestaurantSettingsDto,
+} from "./dto/restaurant.dto";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  TooManyRequestException,
+} from "src/common/exceptions";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { SlugUtil } from "src/common/utils/slug.util";
 import { Types } from "mongoose";
-import { RestaurantDocument } from "./schemas/restaurant.schema";
 import { ObjectUtil } from "src/common/utils/object.util";
 import { ObjectIdUtil } from "src/common/utils/object-id.util";
 import { IOrderRepository } from "../order/repositories/order.repository";
@@ -22,12 +55,12 @@ interface IPageRequest {
 
 const CACHE_RESTAURANT_SLUG_PREFIX = 'restaurant:slug:';
 const CACHE_RESTAURANT_SLUG_TTL = 60 * 60; // 1 hour in seconds
-const CACHE_RESTAURANT_OWNER_LIST_PREFIX = 'restaurant:list:owner:';
+const CACHE_RESTAURANT_OWNER_LIST_PREFIX = responseCacheKey('restaurant:list:owner:');
 const CACHE_RESTAURANT_OWNER_LIST_TTL = 60 * 60; // 1 hour in seconds
 const CACHE_RESTAURANT_DETAILS_PREFIX = 'restaurant:details:';
 const CACHE_RESTAURANT_DETAILS_TTL = 60 * 60; // 1 hour in seconds
 
-const CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX = 'restaurant:public:slug:';
+const CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX = responseCacheKey('restaurant:public:slug:');
 const CACHE_RESTAURANT_PUBLIC_SLUG_TTL = 60 * 60; // 1 hour in seconds
 
 
@@ -85,7 +118,7 @@ export class RestaurantService {
         return { available: true };
     }
 
-    async create(dto: CreateRestaurantDto, ownerId: Types.ObjectId) {
+    async create(dto: CreateRestaurantDto, ownerId: Types.ObjectId): Promise<RestaurantResponse> {
 
         const rateLimitKey = `${RATE_LIMIT_CREATE_KEY_PREFIX}${ownerId}`;
         const incr = await this.redis.incr(rateLimitKey);
@@ -137,24 +170,12 @@ export class RestaurantService {
         const ownerListCacheKey = `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${ownerId}`;
         await this.redis.del(ownerListCacheKey);
 
-        return newRes;
+        return toRestaurantResponse(newRes);
     }
 
-    async getRestaurantDetails(resId: Types.ObjectId, userId: Types.ObjectId) {
-        
-        const res = await this.handleGetResAndThrow(resId);
-        if (ObjectIdUtil.isSameObjectId(res.owner_id, userId)) {
-            return res;
-        }
-
-        const plain = res && typeof (res as any).toObject === 'function' ? (res as any).toObject() : res;
-
-        return {
-            ...plain,
-            tax_rate: undefined,
-            service_charge_rate: undefined,
-            settings: undefined,
-        }
+    async getRestaurantDetails(resId: Types.ObjectId, userId: Types.ObjectId): Promise<RestaurantDetailsResponse> {
+        const restaurant = await this.handleGetResAndThrow(resId);
+        return toRestaurantDetailsResponse(restaurant, ObjectIdUtil.isSameObjectId(restaurant.owner_id, userId));
     }
 
     async updateRestaurant(dto: UpdateRestaurantDto, resId: Types.ObjectId, userId: Types.ObjectId) {
@@ -335,7 +356,7 @@ export class RestaurantService {
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const resSlugCacheKey = `${CACHE_RESTAURANT_SLUG_PREFIX}${res.slug}`;
         const resPublicSlugCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        const ownerListCacheKey = `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${res.owner_id}`;
+        const ownerListCacheKey = `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${res.owner_id.toString()}`;
         await this.redis.del(resCacheKey, resSlugCacheKey, resPublicSlugCacheKey, ownerListCacheKey);
         return { is_published, message: 'Trạng thái xuất bản đã được cập nhật.' };
     }
@@ -361,7 +382,7 @@ export class RestaurantService {
         return { accepts_online_orders, message: 'Trạng thái nhận đơn online đã được cập nhật.' };
     }
 
-    async getRestaurantsByOwner(ownerId: Types.ObjectId, pagination: IPageRequest): Promise<{ data: Partial<RestaurantDocument>[], pagination: { page: number, limit: number, total: number, total_pages: number } }> {
+    async getRestaurantsByOwner(ownerId: Types.ObjectId, pagination: IPageRequest): Promise<RestaurantOwnerListResponse> {
         const { page = 1, limit = 10, status } = pagination;
         const useCache = page === 1 && !status; // Chỉ sử dụng cache cho trang đầu tiên và khi không có filter status
         // Page 1
@@ -369,7 +390,7 @@ export class RestaurantService {
         if (useCache) {
             const raw = await this.redis.get(cacheKey);
             if (raw) {
-                return JSON.parse(raw);
+                return JSON.parse(raw) as RestaurantOwnerListResponse;
             }
         }
 
@@ -380,17 +401,13 @@ export class RestaurantService {
         
         // Build pagination metadata
         const totalPages = Math.ceil(total / limit);
-        const response = {
-            data: resList.map(res => ObjectUtil.pick(
-                res, 
-                ['_id', 'name', 'email', 'phone', 'website', 'cuisine_type', 'city', 'operating_hours', 'slug', 'is_published', 'accepts_online_orders', 'logo_url'],
-                ['created_at']
-            )),
+        const response: RestaurantOwnerListResponse = toJsonValue({
+            data: resList.map(toRestaurantOwnerListItemResponse),
             pagination: {
                 page, limit, total,
                 total_pages: totalPages
             }
-        }
+        });
 
         if (useCache) {
             await this.redis.set(cacheKey, JSON.stringify(response), 'EX', CACHE_RESTAURANT_OWNER_LIST_TTL);
@@ -421,29 +438,30 @@ export class RestaurantService {
             `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`,
             `${CACHE_RESTAURANT_SLUG_PREFIX}${res.slug}`,
             `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`,
-            `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${res.owner_id}`,
+            `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${res.owner_id.toString()}`,
         ]
         await this.redis.del(...delKeys);
 
         return { deleted: true, message: 'Nhà hàng đã được xóa.' };
     }
 
-    async searchRestaurants(dto: SearchRestaurantDto): Promise<ISearchResult> {
-        return await this.restaurantRepository.search(dto);
+    async searchRestaurants(dto: SearchRestaurantDto): Promise<RestaurantSearchResponse> {
+        const result = await this.restaurantRepository.search(dto);
+        return { ...result, data: result.data.map(toRestaurantSearchItemResponse) };
     }
 
-    async getRestaurantDetailsBySlug(slug: string): Promise<RestaurantDocument> {
+    async getRestaurantDetailsBySlug(slug: string): Promise<PublicRestaurantResponse> {
         const cachePublicSlugKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${slug}`;
         const publicRaw = await this.redis.get(cachePublicSlugKey);
 
         if (publicRaw) {
-            return JSON.parse(publicRaw);
+            return JSON.parse(publicRaw) as PublicRestaurantResponse;
         }
 
         const cacheSlugKey = `${CACHE_RESTAURANT_SLUG_PREFIX}${slug}`;
         const cached = await this.redis.get(cacheSlugKey);
 
-        let resResult: RestaurantDocument | null = null;
+        let resResult: RestaurantLookup | null = null;
 
         if (cached) {
             const cachedData = JSON.parse(cached) as { id: string };
@@ -460,7 +478,7 @@ export class RestaurantService {
             );
         }
 
-        const res = ObjectUtil.omit(resResult, ['owner_id', 'settings']) as RestaurantDocument;
+        const res: PublicRestaurantResponse = toPublicRestaurantResponse(resResult);
 
         await this.redis.set(cacheSlugKey, JSON.stringify({ id: resResult._id }), 'EX', CACHE_RESTAURANT_SLUG_TTL);
         await this.redis.set(cachePublicSlugKey, JSON.stringify(res), 'EX', CACHE_RESTAURANT_PUBLIC_SLUG_TTL);
@@ -471,12 +489,12 @@ export class RestaurantService {
 
 
     // --------------
-    async handleGetResAndThrow(resId: Types.ObjectId): Promise<RestaurantDocument> {
+    async handleGetResAndThrow(resId: Types.ObjectId): Promise<RestaurantLookup> {
         const cacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const resRaw = await this.redis.get(cacheKey);
 
         if (resRaw) {
-            return JSON.parse(resRaw) as RestaurantDocument;
+            return JSON.parse(resRaw) as CachedRestaurant;
         }
 
         const res = await this.restaurantRepository.findOne({ _id: resId, deleted_at: null });

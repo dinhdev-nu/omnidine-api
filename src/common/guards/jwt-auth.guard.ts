@@ -8,7 +8,8 @@ import { UnauthorizedException } from '../exceptions';
 import { ERROR_CODE } from '../constants/error-code.constant';
 import { AppConfigService } from 'src/config/config.service';
 import { Request } from 'express';
-import { AccessTokenPayload, JWT_BLACKLIST_PREFIX } from 'src/modules/auth/auth.service';
+import { JWT_BLACKLIST_PREFIX } from 'src/modules/auth/auth.service';
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 
 export const AUTHORIZATION = "authorization";
 export const USER_PAYLOAD = "x-user-payload";
@@ -37,7 +38,7 @@ export class JwtAuthGuard implements CanActivate {
 
     let payload: AccessTokenPayload;
     try {
-      payload = this.jwt.verify(token, { secret: this.config.jwt.accessSecret });
+      payload = this.jwt.verify<AccessTokenPayload>(token, { secret: this.config.jwt.accessSecret });
     } catch (err: any) {
       if (err.name === "TokenExpiredError") {
         throw new UnauthorizedException(ERROR_CODE.TOKEN_EXPIRED, "Token hết hạn, hãy refresh");

@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 // restaurant.schema.ts
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, HydratedDocument, Query, Types } from 'mongoose';
@@ -134,6 +135,8 @@ export class Restaurant {
 
   @Prop({ type: Date, default: null })
   deleted_at: Date | null;
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const RestaurantSchema = SchemaFactory.createForClass(Restaurant);
@@ -178,3 +181,4 @@ RestaurantSchema.pre('findOneAndUpdate', function (next) {
   }
   next();
 });
+export type RestaurantReadModel = MongoReadModel<Restaurant>;

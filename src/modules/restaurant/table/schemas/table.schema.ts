@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
@@ -14,13 +15,6 @@ export type TableDocument = HydratedDocument<Table>;
 @Schema({
   collection: 'tables',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-        delete ret.__v;
-        return ret;
-    }
-  }
 })
 export class Table {
   @Prop({
@@ -84,8 +78,8 @@ export class Table {
   })
   is_active: boolean;
 
-  created_at: Date;
-  updated_at: Date;
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const TableSchema = SchemaFactory.createForClass(Table);
@@ -96,6 +90,4 @@ TableSchema.index(
 
 TableSchema.index({ restaurant_id: 1, status: 1 });
 
-TableSchema.virtual('id').get(function () {
-  return (this._id as Types.ObjectId).toHexString();
-});
+export type TableReadModel = MongoReadModel<Table>;

@@ -2,7 +2,15 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { ClientSession, FilterQuery, Model, Types, UpdateQuery } from "mongoose";
 import { BaseRepository, IBaseRepository } from "src/common/repositories/base.repository";
-import { Order, OrderDocument, OrderPaymentStatus, OrderStatus, OrderType, OrderSource } from "../schemas/order.schema";
+import {
+  Order,
+  OrderReadModel,
+  OrderDocument,
+  OrderPaymentStatus,
+  OrderStatus,
+  OrderType,
+  OrderSource,
+} from "../schemas/order.schema";
 import { OrderItem, OrderItemStatus } from "../schemas/order-item.schema";
 
 const TERMINAL_ORDER_STATUSES = [
@@ -41,16 +49,16 @@ export interface IOrderListFilters {
 }
 
 export interface IOrderListResult {
-    data: OrderDocument[];
+    data: OrderReadModel[];
     total: number;
     total_revenue: number;
 }
 
-export interface IOrderRepository extends IBaseRepository<OrderDocument> {
+export interface IOrderRepository extends IBaseRepository<Order> {
     findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
-    ): Promise<OrderDocument | null>;
+    ): Promise<OrderReadModel | null>;
     findMutableByIdInRestaurant(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
@@ -65,13 +73,13 @@ export interface IOrderRepository extends IBaseRepository<OrderDocument> {
         orderId: Types.ObjectId,
         newItems: Partial<OrderItem>[],
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument>;
+    ): Promise<OrderReadModel | null>;
     updateOrderTotals(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
         recomputedOrderTotals: Partial<Order>,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument>;
+    ): Promise<OrderReadModel | null>;
     saveOrder(
         order: OrderDocument,
         options?: { session?: ClientSession },
@@ -82,7 +90,7 @@ export interface IOrderRepository extends IBaseRepository<OrderDocument> {
     ): Promise<IOrderListResult>;
     findActiveByTable(
         restaurantId: Types.ObjectId,
-        tableId: Types.ObjectId): Promise<OrderDocument | null>;
+        tableId: Types.ObjectId): Promise<OrderReadModel | null>;
     countActiveByRestaurant(restaurantId: Types.ObjectId): Promise<number>;
     countActiveUnpaidByTable(
         restaurantId: Types.ObjectId,
@@ -110,46 +118,46 @@ export interface IOrderRepository extends IBaseRepository<OrderDocument> {
         quantity?: number,
         notes?: string | null,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument>;
+    ): Promise<OrderReadModel | null>;
     updateItemStatus(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
         itemId: Types.ObjectId,
         newStatus: OrderItemStatus,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument>;
+    ): Promise<OrderReadModel | null>;
     cancelOrderItem(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
         itemId: Types.ObjectId,
         cancel_reason?: string,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument>;
+    ): Promise<OrderReadModel | null>;
     cancelMultipleOrderItems(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument>;
+    ): Promise<OrderReadModel | null>;
     updateOrderStatus(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
         newStatus: OrderStatus,
         newStaffId?: Types.ObjectId,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument>;
+    ): Promise<OrderReadModel | null>;
     updatePaymentState(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
         paymentStatus: OrderPaymentStatus,
         status?: OrderStatus,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument | null>;
+    ): Promise<OrderReadModel | null>;
     cancelOrder(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
         cancel_reason: string,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument | null>;
+    ): Promise<OrderReadModel | null>;
     unlinkOrdersFromTable(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId,
@@ -159,17 +167,17 @@ export interface IOrderRepository extends IBaseRepository<OrderDocument> {
 
 @Injectable()
 export class OrderRepository
-    extends BaseRepository<OrderDocument>
+    extends BaseRepository<Order>
     implements IOrderRepository
 {
     constructor(
         @InjectModel(Order.name)
-        private readonly orderModel: Model<OrderDocument>,
+        private readonly orderModel: Model<Order>,
     ) {
         super(orderModel);
     }
 
-    async updateItemStatus(restaurantId: Types.ObjectId, orderId: Types.ObjectId, itemId: Types.ObjectId, newStatus: OrderItemStatus, options?: { session?: ClientSession; }): Promise<OrderDocument> {
+    async updateItemStatus(restaurantId: Types.ObjectId, orderId: Types.ObjectId, itemId: Types.ObjectId, newStatus: OrderItemStatus, options?: { session?: ClientSession; }): Promise<OrderReadModel | null> {
         return await this.orderModel.findOneAndUpdate(
             {
                 _id: orderId,
@@ -183,7 +191,7 @@ export class OrderRepository
                 },
             },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async countActiveOrderItems(restaurantId: Types.ObjectId, itemId: Types.ObjectId): Promise<number> {
@@ -226,7 +234,7 @@ export class OrderRepository
         return result.modifiedCount;
     }
 
-    async cancelMultipleOrderItems(restaurantId: Types.ObjectId, orderId: Types.ObjectId, options?: { session?: ClientSession; }): Promise<OrderDocument> {
+    async cancelMultipleOrderItems(restaurantId: Types.ObjectId, orderId: Types.ObjectId, options?: { session?: ClientSession; }): Promise<OrderReadModel | null> {
         return await this.orderModel.findOneAndUpdate(
             {
                 _id: orderId,
@@ -242,10 +250,10 @@ export class OrderRepository
                 new: true, session: options?.session ?? null,
                 arrayFilters: [{ "elem.status": OrderItemStatus.PENDING }]
             }
-        ).lean().exec() as OrderDocument;
+        ).lean<OrderReadModel | null>().exec();
     }
 
-    async cancelOrder(restaurantId: Types.ObjectId, orderId: Types.ObjectId, cancel_reason: string, options?: { session?: ClientSession; }): Promise<OrderDocument | null> {
+    async cancelOrder(restaurantId: Types.ObjectId, orderId: Types.ObjectId, cancel_reason: string, options?: { session?: ClientSession; }): Promise<OrderReadModel | null> {
         return await this.orderModel.findOneAndUpdate(
             {
                 _id: orderId,
@@ -260,7 +268,7 @@ export class OrderRepository
                 },
             },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument | null;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async updateOrderStatus(
@@ -269,12 +277,12 @@ export class OrderRepository
         newStatus: OrderStatus,
         newStaffId?: Types.ObjectId,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument> {
-        const filter: FilterQuery<OrderDocument> = {
+    ): Promise<OrderReadModel | null> {
+        const filter: FilterQuery<Order> = {
             _id: orderId,
             restaurant_id: restaurantId,
         };
-        const updateFields: UpdateQuery<OrderDocument> = { 
+        const updateFields: UpdateQuery<Order> = {
             status: newStatus,
             updated_at: new Date(),
         };
@@ -291,7 +299,7 @@ export class OrderRepository
             filter,
             { $set: updateFields },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async updatePaymentState(
@@ -300,8 +308,8 @@ export class OrderRepository
         paymentStatus: OrderPaymentStatus,
         status?: OrderStatus,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument | null> {
-        const updateFields: UpdateQuery<OrderDocument> = {
+    ): Promise<OrderReadModel | null> {
+        const updateFields: UpdateQuery<Order> = {
             payment_status: paymentStatus,
             updated_at: new Date(),
         };
@@ -317,20 +325,20 @@ export class OrderRepository
             },
             { $set: updateFields },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument | null;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         orderId: Types.ObjectId,
-    ): Promise<OrderDocument | null> {
+    ): Promise<OrderReadModel | null> {
         return this.orderModel
             .findOne({
                 _id: orderId,
                 restaurant_id: restaurantId,
             })
-            .lean()
-            .exec() as Promise<OrderDocument | null>;
+            .lean<OrderReadModel | null>()
+            .exec();
     }
 
     async findMutableByIdInRestaurant(
@@ -355,7 +363,7 @@ export class OrderRepository
         orderId: Types.ObjectId,
         newItems: Partial<OrderItem>[],
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument> {
+    ): Promise<OrderReadModel | null> {
         return await this.orderModel.findOneAndUpdate(
             {
                 _id: orderId,
@@ -366,7 +374,7 @@ export class OrderRepository
                 $push: { items: { $each: newItems } }
             },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async updateOrderTotals(
@@ -374,7 +382,7 @@ export class OrderRepository
         orderId: Types.ObjectId,
         recomputedOrderTotals: Partial<Order>,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument> {
+    ): Promise<OrderReadModel | null> {
         const {
             subtotal,
             discount_amount,
@@ -397,7 +405,7 @@ export class OrderRepository
                 },
             },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async updateItemQuantityAndNotes(
@@ -407,8 +415,8 @@ export class OrderRepository
         quantity?: number,
         notes?: string | null,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument> {
-        const updateFields: UpdateQuery<OrderDocument> = {};
+    ): Promise<OrderReadModel | null> {
+        const updateFields: UpdateQuery<Order> = {};
         if (quantity !== undefined) {
             updateFields["items.$.quantity"] = quantity;
         }
@@ -423,7 +431,7 @@ export class OrderRepository
             },
             { $set: updateFields },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async cancelOrderItem(
@@ -432,8 +440,8 @@ export class OrderRepository
         itemId: Types.ObjectId,
         cancel_reason?: string,
         options?: { session?: ClientSession },
-    ): Promise<OrderDocument> {
-        const updateFields: any = {
+    ): Promise<OrderReadModel | null> {
+        const updateFields: UpdateQuery<Order> = {
             "items.$.status": OrderItemStatus.CANCELLED,
         };
         if (cancel_reason !== undefined) {
@@ -450,7 +458,7 @@ export class OrderRepository
                 $set: updateFields,
             },
             { new: true, session: options?.session ?? null }
-        ).lean().exec() as OrderDocument;
+        ).lean<OrderReadModel | null>().exec();
     }
 
     async createOne(
@@ -458,13 +466,13 @@ export class OrderRepository
         options?: { session?: ClientSession },
     ): Promise<OrderDocument> {
         if (!options?.session) {
-            return this.orderModel.create(data) as Promise<OrderDocument>;
+            return this.orderModel.create(data);
         }
 
         const docs = await this.orderModel.create([data], {
             session: options.session,
         });
-        return docs[0] as OrderDocument;
+        return docs[0];
     }
 
     async saveOrder(
@@ -491,7 +499,7 @@ export class OrderRepository
             end_date,
         } = filters;
 
-        const query: FilterQuery<OrderDocument> = {
+        const query: FilterQuery<Order> = {
             restaurant_id: restaurantId,
         };
 
@@ -506,7 +514,7 @@ export class OrderRepository
             query.created_at = {
                 $gte: start_date,
                 $lte: end_date,
-            } as any;
+            };
         }
 
         const skip = (page - 1) * limit;
@@ -520,7 +528,7 @@ export class OrderRepository
                 .lean()
                 .exec(),
             this.orderModel.countDocuments(query).exec(),
-            this.orderModel.aggregate([
+            this.orderModel.aggregate<{ total_revenue: number }>([
                 {
                     $match: {
                         ...query,
@@ -539,7 +547,7 @@ export class OrderRepository
         ]);
 
         return {
-            data: data as OrderDocument[],
+            data: data,
             total,
             total_revenue: Number(revenueAgg?.[0]?.total_revenue ?? 0),
         };
@@ -548,7 +556,7 @@ export class OrderRepository
     async findActiveByTable(
         restaurantId: Types.ObjectId,
         tableId: Types.ObjectId
-    ): Promise<OrderDocument | null> {
+    ): Promise<OrderReadModel | null> {
         return this.orderModel
             .findOne({
                 restaurant_id: restaurantId,
@@ -557,8 +565,8 @@ export class OrderRepository
                 payment_status: { $in: ACTIVE_UNPAID_PAYMENT_STATUSES },
             })
             .sort({ created_at: -1 })
-            .lean()
-            .exec() as Promise<OrderDocument | null>;
+            .lean<OrderReadModel | null>()
+            .exec();
     }
 
     async countActiveByRestaurant(restaurantId: Types.ObjectId): Promise<number> {

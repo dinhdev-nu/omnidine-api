@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { User } from './user.schema';
@@ -21,14 +22,6 @@ export class DeviceInfo {
 @Schema({
   collection: 'user_sessions',
   timestamps: { createdAt: 'created_at', updatedAt: false },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-      delete ret.__v;
-      delete ret.token_hash;
-      return ret;
-    },
-  },
 })
 export class UserSession {
   @Prop({
@@ -57,7 +50,7 @@ export class UserSession {
   @Prop({ type: Boolean, default: false })
   remember_me: boolean;
 
-  created_at: Date;
+  declare created_at: Date;
 }
 
 export const UserSessionSchema = SchemaFactory.createForClass(UserSession);
@@ -70,3 +63,4 @@ UserSessionSchema.virtual('is_active').get(function (
 ) {
   return !this.is_revoked && this.expires_at > new Date();
 });
+export type UserSessionReadModel = MongoReadModel<UserSession>;

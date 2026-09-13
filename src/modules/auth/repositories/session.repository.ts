@@ -1,32 +1,32 @@
 import { BaseRepository, IBaseRepository } from "src/common/repositories/base.repository";
-import { UserSession, UserSessionDocument } from "../schemas/user-session.schema";
+import { UserSession, UserSessionReadModel } from "../schemas/user-session.schema";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 
-export interface ISessionRepository extends IBaseRepository<UserSessionDocument> {
-    findSessionByTokenHash(token_hash: string): Promise<UserSessionDocument | null>;
-    updateSessionLogoutByTokenHash(token_hash: string): Promise<UserSessionDocument | null>;
-    findAllByUserId(user_id: Types.ObjectId): Promise<UserSessionDocument[]>;
-    findActiveSessionByIdAndUserId(session_id: Types.ObjectId, user_id: Types.ObjectId): Promise<UserSessionDocument | null>;
+export interface ISessionRepository extends IBaseRepository<UserSession> {
+    findSessionByTokenHash(token_hash: string): Promise<UserSessionReadModel | null>;
+    updateSessionLogoutByTokenHash(token_hash: string): Promise<UserSessionReadModel | null>;
+    findAllByUserId(user_id: Types.ObjectId): Promise<UserSessionReadModel[]>;
+    findActiveSessionByIdAndUserId(session_id: Types.ObjectId, user_id: Types.ObjectId): Promise<UserSessionReadModel | null>;
     updateSessionsLogoutByUserId(user_id: Types.ObjectId): Promise<{ modifiedCount: number }>;
-    findSessionsExcludingTokenHash(user_id: Types.ObjectId, token_hash: string): Promise<UserSessionDocument[]>;
+    findSessionsExcludingTokenHash(user_id: Types.ObjectId, token_hash: string): Promise<UserSessionReadModel[]>;
     UpdateSessionsExcludingTokenHash(user_id: Types.ObjectId, token_hash: string): Promise<{ modifiedCount: number }>;
 }
 
 @Injectable()
 export class SessionRepository 
-    extends BaseRepository<UserSessionDocument>
+    extends BaseRepository<UserSession>
     implements ISessionRepository 
 {
     constructor(
         @InjectModel(UserSession.name) 
-        private readonly sessionModel: Model<UserSessionDocument>
+        private readonly sessionModel: Model<UserSession>
     ) {
         super(sessionModel);
     }
 
-    async findSessionsExcludingTokenHash(user_id: Types.ObjectId, token_hash: string): Promise<UserSessionDocument[]> {
+    async findSessionsExcludingTokenHash(user_id: Types.ObjectId, token_hash: string): Promise<UserSessionReadModel[]> {
         return this.sessionModel.find({
             user_id,
             token_hash: { $ne: token_hash },
@@ -50,7 +50,7 @@ export class SessionRepository
         return { modifiedCount: result.modifiedCount };
     }
 
-    async findSessionByTokenHash(token_hash: string): Promise<UserSessionDocument | null> {
+    async findSessionByTokenHash(token_hash: string): Promise<UserSessionReadModel | null> {
         return this.sessionModel.findOne({
             token_hash,
             is_revoked: false,
@@ -58,7 +58,7 @@ export class SessionRepository
         }).lean().exec();
     }
 
-    async updateSessionLogoutByTokenHash(token_hash: string): Promise<UserSessionDocument | null> {
+    async updateSessionLogoutByTokenHash(token_hash: string): Promise<UserSessionReadModel | null> {
         return this.sessionModel.findOneAndUpdate(
             { token_hash},
             { is_revoked: true },
@@ -66,7 +66,7 @@ export class SessionRepository
         ).lean().exec();
     }
 
-    async findAllByUserId(user_id: Types.ObjectId): Promise<UserSessionDocument[]> {
+    async findAllByUserId(user_id: Types.ObjectId): Promise<UserSessionReadModel[]> {
         return this.sessionModel.find(
             { 
                 user_id,
@@ -79,7 +79,7 @@ export class SessionRepository
     async findActiveSessionByIdAndUserId(
         session_id: Types.ObjectId,
         user_id: Types.ObjectId,
-    ): Promise<UserSessionDocument | null> {
+    ): Promise<UserSessionReadModel | null> {
         return this.sessionModel.findOne({
             _id: session_id,
             user_id,

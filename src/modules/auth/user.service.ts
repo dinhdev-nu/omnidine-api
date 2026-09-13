@@ -1,3 +1,8 @@
+import {
+  toUserResponse,
+  toUserPreferencesResponse,
+} from './mappers/user-response.mapper';
+import type { UserResponse } from './types/user-response.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
@@ -23,7 +28,7 @@ export class UserService {
         private readonly redis: Redis
     ) {}
 
-    async getUserProfile(userId: Types.ObjectId) {
+    async getUserProfile(userId: Types.ObjectId): Promise<UserResponse> {
         const user = await this.userRepository.getUserProfileById(userId);
         if (!user || user.status === 'banned') {
             throw new NotFoundException(
@@ -32,7 +37,7 @@ export class UserService {
             );
         }
 
-        return user;
+        return toUserResponse(user);
     }
 
     async updateAvatar(userId: Types.ObjectId, avatarUrl: string): Promise<boolean> {
@@ -76,7 +81,7 @@ export class UserService {
         const updatedUser = await this.userRepository.updateUserProfile(userId, {
             ...dto,
             date_of_birth: nextDateOfBirth,
-        } as UpdateUserProfileDTO & { date_of_birth?: Date });
+        });
 
         if (!updatedUser) {
             throw new NotFoundException(ERROR_CODE.USER_NOT_FOUND, 'Người dùng không tồn tại');
@@ -84,7 +89,7 @@ export class UserService {
 
         return {
             updated: true,
-            user: updatedUser
+            user: toUserResponse(updatedUser)
         };
     }
 
@@ -109,7 +114,7 @@ export class UserService {
 
         return {
             updated: true,
-            preferences: user.preferences
+            preferences: toUserPreferencesResponse(user.preferences)
         };
     }
 }

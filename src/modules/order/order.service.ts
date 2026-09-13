@@ -1,5 +1,26 @@
+import { responseCacheKey } from 'src/common/utils/response.util';
+import { toJsonValue } from 'src/common/utils/json.util';
+import {
+  toOrderResponse,
+  toOrderItemResponse,
+  toOrderListItemResponse,
+} from './mappers/order-response.mapper';
+import type { CachedOrder, CachedOrderList, CachedActiveOrder } from './types/order-cache.types';
+import type {
+  OrderPersistedResponseDto,
+  CreatePublicOrderResponseDto,
+  ListOrdersResponseDto,
+  ActiveOrderByTableResponseDto,
+  AddOrderItemsResponseDto,
+  UpdateOrderItemResponseDto,
+  CancelOrderItemResponseDto,
+  UpdateOrderStatusResponseDto,
+  UpdateOrderItemStatusResponseDto,
+  UpdateOrderDiscountResponseDto,
+  CancelOrderResponseDto,
+} from './dto/order.dto';
 import { Inject, Injectable } from "@nestjs/common";
-import { InjectConnection, InjectModel } from "@nestjs/mongoose";
+import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from "mongoose";
 import Redis from "ioredis";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
@@ -32,11 +53,12 @@ import {
 	IOrderListFilters,
 	IOrderRepository,
 } from "./repositories/order.repository";
-import { IMenuItemRepository } from "../restaurant/menu/repositories/menu-item.repository";
+import { AvailableMenuItem, IMenuItemRepository } from "../restaurant/menu/repositories/menu-item.repository";
 import { ITableRepository } from "../restaurant/table/repositories/table.repository";
 import {
 	Order,
 	OrderDiscountType,
+	OrderReadModel,
 	OrderDocument,
 	OrderPaymentStatus,
 	OrderSource,
@@ -48,13 +70,11 @@ import {
 	OrderItemStatus,
 } from "./schemas/order-item.schema";
 import {
-	MenuItemDocument,
-} from "../restaurant/menu/schemas/menu-item.schema";
-import {
 	TableStatus,
 } from "../restaurant/table/schemas/table.schema";
-import { IPaginatedResult } from "src/common/interfaces/paginated-result.interface";
 import { RestaurantService } from "../restaurant/restaurant.service";
+
+type OrderItemSnapshot = Omit<OrderItem, "_id" | "updated_at">;
 
 type ActorRole = "owner" | "admin" | "staff";
 
@@ -67,7 +87,6 @@ export interface IActor {
 	};
 }
 
-type PaginatedOrdersResult = IPaginatedResult<Record<string, unknown>> & { summary: { total_revenue: number, total_orders: number } };
 
 const TERMINAL_ORDER_STATUSES = new Set<OrderStatus>([
 	OrderStatus.COMPLETED,
@@ -88,9 +107,9 @@ const VALID_TRANSITIONS = new Map<OrderStatus, Set<OrderStatus>>([
 	[OrderStatus.DELIVERING, new Set([OrderStatus.COMPLETED])],
 ]);
 
-const CACHE_ORDER_PREFIX = "order:";
+const CACHE_ORDER_PREFIX = responseCacheKey("order:");
 const CACHE_ORDER_TTL_SECONDS = 300;
-const CACHE_ORDER_LIST_PREFIX = "order:list:";
+const CACHE_ORDER_LIST_PREFIX = responseCacheKey("order:list:");
 const CACHE_ORDER_LIST_TTL_SECONDS = 60;
 const CACHE_ORDER_ACTIVE_PREFIX = "order:active:";
 const CACHE_ORDER_ACTIVE_TTL_SECONDS = 300;
@@ -135,7 +154,7 @@ export class OrderService {
 		resId: Types.ObjectId,
 		payload: CreatePosOrderDto,
 		actor: IActor,
-	): Promise<Record<string, unknown>> {
+	): Promise<OrderPersistedResponseDto> {
 		await this.checkCreateRateLimit(resId);
 		
 		const restaurant = await this.restaurantService.handleGetResAndThrow(resId);
@@ -222,13 +241,13 @@ export class OrderService {
 
 		await this.postOrderCacheUpdate(resId, created, tableId);
 
-		return this.toPlainObject(created as any);
+		return toOrderResponse(created);
 	}
 
 	async createPublicOrder(
 		payload: CreatePublicOrderDto,
 		userId?: Types.ObjectId | null,
-	): Promise<Record<string, unknown>> {
+	): Promise<CreatePublicOrderResponseDto> {
 		const restaurantId = ObjectIdUtil.toObjectId(payload.restaurant_id, "restaurant_id");
 		const restaurant = await this.restaurantService.handleGetResAndThrow(restaurantId);
 		if (!restaurant.is_published || !restaurant.accepts_online_orders) {
@@ -256,7 +275,7 @@ export class OrderService {
 		const orderNumber = await this.generateOrderNumber(restaurantId);
 
 		const source = payload.source ?? (tableId ? OrderSource.QR : OrderSource.ONLINE);
-		const autoConfirm = Boolean((restaurant.settings as any)?.auto_confirm_orders);
+		const autoConfirm = Boolean(restaurant.settings?.auto_confirm_orders);
 
 		let created!: OrderDocument;
 		const session = await this.connection.startSession();
@@ -323,7 +342,7 @@ export class OrderService {
 		await this.postOrderCacheUpdate(restaurantId, created, tableId);
 
 		return {
-			...this.toPlainObject(created as any),
+			...toOrderResponse(created),
 			message: "Order has been placed successfully",
 		};
 	}
@@ -332,7 +351,7 @@ export class OrderService {
 		resId: Types.ObjectId,
 		query: ListOrdersQueryDto = {},
 		extra?: { user_id?: Types.ObjectId },
-	): Promise<PaginatedOrdersResult> {
+	): Promise<ListOrdersResponseDto> {
 		const { page = 1, limit = 50 } = query;
 
 		const { start, end, dateKey, isToday } = this.getDateRangeByHcm(query.date);
@@ -350,7 +369,7 @@ export class OrderService {
 		if (canUseCache) {
 			const cached = await this.redis.get(listCacheKey);
 			if (cached) {
-				return JSON.parse(cached) as PaginatedOrdersResult;
+				return JSON.parse(cached) as CachedOrderList;
 			}
 		}
 
@@ -370,22 +389,8 @@ export class OrderService {
 		const result = await this.orderRepository.listByRestaurant(resId, filters);
 		const totalPages = Math.max(Math.ceil(result.total / limit), 1);
 
-		const response = {
-			data: result.data.map((order) => ({
-				id: order._id.toString(),
-				_id: order._id,
-				order_number: order.order_number,
-				order_type: order.order_type,
-				source: order.source,
-				status: order.status,
-				payment_status: order.payment_status,
-				table_id: order.table_id,
-				customer_name: order.customer_name,
-				total_amount: order.total_amount,
-				currency: order.currency,
-				item_count: Array.isArray(order.items) ? order.items.length : 0,
-				created_at: (order as any).created_at,
-			})),
+		const response: ListOrdersResponseDto = toJsonValue({
+			data: result.data.map(toOrderListItemResponse),
 			pagination: {
 				page,
 				limit,
@@ -396,7 +401,7 @@ export class OrderService {
 				total_orders: result.total,
 				total_revenue: NumberUtil.round2(result.total_revenue),
 			},
-		};
+		});
 
 		if (canUseCache) {
 			await this.redis.set(
@@ -413,14 +418,14 @@ export class OrderService {
 	async getOrderDetail(
 		resId: Types.ObjectId,
 		orderId: Types.ObjectId,
-	): Promise<Record<string, unknown>> {
+	): Promise<OrderPersistedResponseDto> {
 		const cacheKey = `${CACHE_ORDER_PREFIX}${orderId.toString()}`;
 		const cached = await this.redis.get(cacheKey);
 
 		if (cached) {
-			const order = JSON.parse(cached) as OrderDocument;
+			const order = JSON.parse(cached) as CachedOrder;
 			const cacheRestaurantId = ObjectIdUtil.toObjectId(
-				(order as any).restaurant_id,
+				order.restaurant_id,
 				"restaurant_id",
 			);
 			if (!ObjectIdUtil.isSameObjectId(cacheRestaurantId, resId)) {
@@ -430,25 +435,25 @@ export class OrderService {
 				);
 			}
 
-			return this.toPlainObject(order as any);
+			return order;
 		}
 
 		const order = await this.getOrderAndThrow(resId, orderId);
 
 		await this.redis.set(
 			cacheKey,
-			JSON.stringify(order),
+			JSON.stringify(toOrderResponse(order)),
 			"EX",
 			CACHE_ORDER_TTL_SECONDS,
 		);
 
-		return this.toPlainObject(order as any);
+		return toOrderResponse(order);
 	}
 
 	async getActiveOrderByTable(
 		resId: Types.ObjectId,
 		tableId: Types.ObjectId,
-	): Promise<{ order: Record<string, unknown> | null }> {
+	): Promise<ActiveOrderByTableResponseDto> {
 		const table = await this.tableRepository.findByIdInRestaurant(resId, tableId);
 
 		if (!table) {
@@ -463,24 +468,24 @@ export class OrderService {
 		const activeCached = await this.redis.get(activeKey);
 
 		if (activeCached) {
-			const activeData = JSON.parse(activeCached) as { order_id?: string };
+			const activeData = JSON.parse(activeCached) as CachedActiveOrder;
 			const orderId = ObjectIdUtil.tryToObjectId(activeData.order_id);
 			if (orderId) {
 				const orderCacheKey = `${CACHE_ORDER_PREFIX}${orderId.toString()}`;
 				const orderCached = await this.redis.get(orderCacheKey);
 				if (orderCached) {
-					return { order: JSON.parse(orderCached) as Record<string, unknown> };
+					return { order: JSON.parse(orderCached) as CachedOrder };
 				}
 
 				const order = await this.orderRepository.findByIdInRestaurant(resId, orderId);
 				if (order) {
 					await this.redis.set(
 						orderCacheKey,
-						JSON.stringify(order),
+						JSON.stringify(toOrderResponse(order)),
 						"EX",
 						CACHE_ORDER_TTL_SECONDS,
 					);
-					return { order: this.toPlainObject(order as any) };
+					return { order: toOrderResponse(order) };
 				}
 			}
 		}
@@ -492,19 +497,19 @@ export class OrderService {
 
 		await this.redis.set(
 			activeKey,
-			JSON.stringify({ order_id: this.readEntityId(activeOrder as any) }),
+			JSON.stringify({ order_id: this.readEntityId(activeOrder) }),
 			"EX",
 			CACHE_ORDER_ACTIVE_TTL_SECONDS,
 		);
 
-		return { order: this.toPlainObject(activeOrder as any) };
+		return { order: toOrderResponse(activeOrder) };
 	}
 
 	async addOrderItems(
 		resId: Types.ObjectId,
 		orderId: Types.ObjectId,
 		payload: AddOrderItemsDto,
-	): Promise<Record<string, unknown>> {
+	): Promise<AddOrderItemsResponseDto> {
 		await this.checkWriteRateLimit(orderId);
 
 		const order = await this.getOrderAndThrow(resId, orderId);
@@ -512,7 +517,7 @@ export class OrderService {
 
 		const newItems = await this.buildOrderItemsSnapshot(resId, payload.items);
 
-		let result: OrderDocument | null = null;
+		let result: OrderReadModel | null = null;
 		const session = await this.connection.startSession();
 		try {
 			result = await session.withTransaction(async () => {
@@ -521,7 +526,8 @@ export class OrderService {
 					orderId,
 					newItems,
 					{ session },
-				)
+				);
+				if (!updated) return null;
 				this.recomputeOrderTotals(updated);
 				await this.orderRepository.updateOrderTotals(
 					resId,
@@ -548,14 +554,14 @@ export class OrderService {
 		}
 		await this.invalidateOrderWriteCaches(result, true);
 
-		return {
-			order_id: this.readEntityId(result as any),
-			new_items: newItems,
+		return toJsonValue({
+			order_id: this.readEntityId(result),
+			new_items: newItems.map(toOrderItemResponse),
 			subtotal: result.subtotal,
 			tax_amount: result.tax_amount,
 			service_charge_amount: result.service_charge_amount,
 			total_amount: result.total_amount,
-		};
+		});
 	}
 
 	async updateOrderItem(
@@ -563,7 +569,7 @@ export class OrderService {
 		orderId: Types.ObjectId,
 		itemId: Types.ObjectId,
 		payload: UpdateOrderItemDto,
-	): Promise<Record<string, unknown>> {
+	): Promise<UpdateOrderItemResponseDto> {
 		await this.checkWriteRateLimit(orderId);
 
 		const order = await this.getOrderAndThrow(restaurantId, orderId);
@@ -585,14 +591,14 @@ export class OrderService {
 			(hasQuantity && payload.quantity === item.quantity) ||
 			(hasNotes && StringUtil.normalizeNullableString(payload.notes) === item.notes)
 		) {
-			return {
+			return toJsonValue({
 				unchanged: true,
-				item: item,
+				item: toOrderItemResponse(item),
 				subtotal: order.subtotal,
 				tax_amount: order.tax_amount,
 				service_charge_amount: order.service_charge_amount,
 				total_amount: order.total_amount,
-			};
+			});
 		}
 		if (hasQuantity) {
 			item.quantity = payload.quantity as number;
@@ -602,7 +608,7 @@ export class OrderService {
 			item.notes = StringUtil.normalizeNullableString(payload.notes);
 		}
 
-		let result: OrderDocument | null = null;
+		let result: OrderReadModel | null = null;
 		const session = await this.connection.startSession();
 		try {
 			result = await session.withTransaction(async () => {
@@ -614,7 +620,7 @@ export class OrderService {
 					hasNotes ? StringUtil.normalizeNullableString(payload.notes) : undefined,
 					{ session }
 				);
-	
+				if (!updated) return null;
 				this.recomputeOrderTotals(updated);
 	
 				await this.orderRepository.updateOrderTotals(
@@ -643,13 +649,13 @@ export class OrderService {
 		}
 		await this.invalidateOrderWriteCaches(result, true);
 
-		return {
-			item,
+		return toJsonValue({
+			item: toOrderItemResponse(item),
 			subtotal: result.subtotal,
 			tax_amount: result.tax_amount,
 			service_charge_amount: result.service_charge_amount,
 			total_amount: result.total_amount,
-		};
+		});
 	}
 
 	async cancelOrderItem(
@@ -658,7 +664,7 @@ export class OrderService {
 		itemId: Types.ObjectId,
 		payload: CancelOrderDto,
 		actor: IActor,
-	): Promise<Record<string, unknown>> {
+	): Promise<CancelOrderItemResponseDto> {
 		await this.checkWriteRateLimit(orderId);
 
 		const order = await this.getOrderAndThrow(restaurantId, orderId);
@@ -681,7 +687,7 @@ export class OrderService {
 		if (payload.cancel_reason) {
 			cancelReason += `: ${payload.cancel_reason}`;
 		}
-		let result: OrderDocument | null = null;
+		let result: OrderReadModel | null = null;
 		const session = await this.connection.startSession();
 		try {
 			result = await session.withTransaction(async () => {
@@ -692,6 +698,7 @@ export class OrderService {
 					cancelReason,
 					{ session }
 				);
+				if (!updated) return null;
 				this.recomputeOrderTotals(updated);
 	
 				await this.orderRepository.updateOrderTotals(
@@ -722,34 +729,34 @@ export class OrderService {
 
 		await this.invalidateOrderWriteCaches(result, true);
 
-		return {
-			item_id: (item as any)._id,
+		return toJsonValue({
+			item_id: item._id,
 			status: item.status,
 			subtotal: result.subtotal,
 			tax_amount: result.tax_amount,
 			service_charge_amount: result.service_charge_amount,
 			total_amount: result.total_amount,
-		};
+		});
 	}
 
 	async updateOrderStatus(
 		restaurantId: Types.ObjectId,
 		orderId: Types.ObjectId,
 		payload: UpdateOrderStatusDto,
-	): Promise<Record<string, unknown>> {
+	): Promise<UpdateOrderStatusResponseDto> {
 		await this.checkWriteRateLimit(orderId);
 
 		const order = await this.getOrderAndThrow(restaurantId, orderId);
 		const fromStatus = order.status;
 		const toStatus = payload.status;
 		if (fromStatus === toStatus) {
-			return {
+			return toJsonValue({
 				unchanged: true,
 				id: order._id.toString(),
 				order_number: order.order_number,
 				status: order.status,
-				updated_at: (order as any).updated_at,
-			};
+				updated_at: order.updated_at,
+			});
 		}
 
 		if (!this.isAllowedOrderStatusTransition(fromStatus, toStatus, order.order_type)) {
@@ -769,7 +776,7 @@ export class OrderService {
 			newStaffId = ObjectIdUtil.toObjectId(payload.staff_id, "staff_id");
 		}
 
-		let result: OrderDocument | null = null;
+		let result: OrderReadModel | null = null;
 		const session = await this.connection.startSession();
 		try {
 			result = await session.withTransaction(async () => {
@@ -820,12 +827,12 @@ export class OrderService {
 
 		await this.invalidateOrderWriteCaches(result, true);
 
-		return {
-			id: this.readEntityId(result as any),
+		return toJsonValue({
+			id: this.readEntityId(result),
 			order_number: result.order_number,
 			status: result.status,
-			updated_at: (result as any).updated_at,
-		};
+			updated_at: result.updated_at,
+		});
 	}
 
 	async updateOrderItemStatus(
@@ -834,7 +841,7 @@ export class OrderService {
 		itemId: Types.ObjectId,
 		payload: UpdateOrderItemStatusDto,
 		actor: IActor,
-	): Promise<Record<string, unknown>> {
+	): Promise<UpdateOrderItemStatusResponseDto> {
 		await this.checkWriteRateLimit(orderId);
 
 		const order = await this.getOrderAndThrow(restaurantId, orderId);
@@ -879,11 +886,11 @@ export class OrderService {
 
 		await this.redis.del(`${CACHE_ORDER_PREFIX}${orderId.toString()}`);
 
-		return {
-			item_id: (item as any)._id,
+		return toJsonValue({
+			item_id: item._id,
 			status: payload.status,
-			updated_at: (updated as any).updated_at,
-		};
+			updated_at: updated.updated_at,
+		});
 	}
 
 	async updateOrderDiscount(
@@ -891,7 +898,7 @@ export class OrderService {
 		orderId: Types.ObjectId,
 		payload: UpdateOrderDiscountDto,
 		actor: IActor,
-	): Promise<Record<string, unknown>> {
+	): Promise<UpdateOrderDiscountResponseDto> {
 		await this.checkWriteRateLimit(orderId);
 		this.assertCanDiscount(actor);
 
@@ -904,7 +911,7 @@ export class OrderService {
 			);
 		}
 
-		const subtotal = this.computeSubtotal(order.items as OrderItem[]);
+		const subtotal = this.computeSubtotal(order.items);
 		let discountValue = Number(payload.discount_value ?? 0);
 
 		if (payload.discount_type === OrderDiscountType.NONE) {
@@ -970,7 +977,7 @@ export class OrderService {
 		orderId: Types.ObjectId,
 		payload: CancelOrderDto,
 		actor: IActor,
-	): Promise<Record<string, unknown>> {
+	): Promise<CancelOrderResponseDto> {
 		await this.checkWriteRateLimit(orderId);
 
 		const order = await this.getOrderAndThrow(restaurantId, orderId);
@@ -1005,7 +1012,7 @@ export class OrderService {
 			);
 		}
 
-		let result: OrderDocument | null = null;
+		let result: OrderReadModel | null = null;
 		const session = await this.connection.startSession();
 		try {
 			result = await session.withTransaction(async () => {
@@ -1057,16 +1064,16 @@ export class OrderService {
 
 		await this.invalidateOrderWriteCaches(order, true);
 
-		return {
-			id: this.readEntityId(order as any),
+		return toJsonValue({
+			id: this.readEntityId(order),
 			order_number: order.order_number,
 			status: order.status,
 			cancel_reason: order.cancel_reason,
 			cancelled_at: order.cancelled_at,
-		};
+		});
 	}
 
-	private async getOrderAndThrow(resId: Types.ObjectId, orderId: Types.ObjectId): Promise<OrderDocument> {
+	private async getOrderAndThrow(resId: Types.ObjectId, orderId: Types.ObjectId): Promise<OrderReadModel> {
 		const order = await this.orderRepository.findByIdInRestaurant(resId, orderId);
 		if (!order) {
 			throw new NotFoundException(
@@ -1079,7 +1086,7 @@ export class OrderService {
 		return order;
 	}
 
-	async create(dto: CreateOrderDto): Promise<Record<string, unknown>> {
+	async create(dto: CreateOrderDto): Promise<OrderPersistedResponseDto> {
 		const restaurantIdRaw = (dto as any).restaurant_id ?? (dto as any).restaurantId;
 		if (!restaurantIdRaw) {
 			throw new BadRequestException(
@@ -1103,7 +1110,7 @@ export class OrderService {
 		return this.createPosOrder(restaurantId, payload, { role: "owner" });
 	}
 
-	async createDraftOrder(dto: CreateOrderDto): Promise<Record<string, unknown>> {
+	async createDraftOrder(dto: CreateOrderDto): Promise<OrderPersistedResponseDto> {
 		const payload = {
 			...(dto as any),
 			items: [],
@@ -1115,7 +1122,7 @@ export class OrderService {
 	async getListDraftOrders(
 		restaurantId: Types.ObjectId,
 		userId?: Types.ObjectId,
-	): Promise<PaginatedOrdersResult> {
+	): Promise<ListOrdersResponseDto> {
 		return this.listOrders(
 			restaurantId,
 			{ status: OrderStatus.PENDING, page: 1, limit: 100 } as ListOrdersQueryDto,
@@ -1126,7 +1133,7 @@ export class OrderService {
 	async getOrdersForUser(
 		restaurantId: Types.ObjectId,
 		userId: Types.ObjectId,
-	): Promise<PaginatedOrdersResult> {
+	): Promise<ListOrdersResponseDto> {
 		return this.listOrders(
 			restaurantId,
 			{ page: 1, limit: 100 } as ListOrdersQueryDto,
@@ -1139,7 +1146,7 @@ export class OrderService {
 		page: number,
 		limit: number,
 		filters: Partial<ListOrdersQueryDto>,
-	): Promise<PaginatedOrdersResult> {
+	): Promise<ListOrdersResponseDto> {
 		return this.listOrders(
 			restaurantId,
 			{
@@ -1150,7 +1157,7 @@ export class OrderService {
 		);
 	}
 
-	async getOrderCheckoutDetailsById(orderId: Types.ObjectId): Promise<Record<string, unknown>> {
+	async getOrderCheckoutDetailsById(orderId: Types.ObjectId): Promise<OrderPersistedResponseDto> {
 		const order = await this.orderRepository.findById(orderId);
 		if (!order) {
 			throw new NotFoundException(
@@ -1159,7 +1166,7 @@ export class OrderService {
 			);
 		}
 
-		const restaurantId = ObjectIdUtil.toObjectId((order as any).restaurant_id, "restaurant_id");
+		const restaurantId = ObjectIdUtil.toObjectId(order.restaurant_id, "restaurant_id");
 		return this.getOrderDetail(restaurantId, orderId);
 	}
 
@@ -1208,7 +1215,7 @@ export class OrderService {
 	private async buildOrderItemsSnapshot(
 		restaurantId: Types.ObjectId,
 		itemInputs: OrderItemInputDto[],
-	): Promise<OrderItem[]> {
+	): Promise<OrderItemSnapshot[]> {
 		if (!itemInputs.length) return [];
 
 		// Merge dulicate
@@ -1232,13 +1239,12 @@ export class OrderService {
 
 		const menuItemsInDB = await this.menuItemRepository.getAvailableItemsByUniqueIdsInRestaurant(restaurantId, uniqueIds);
 
-		const menuMap = new Map<string, MenuItemDocument>();
+		const menuMap = new Map<string, AvailableMenuItem>();
 		for (const item of menuItemsInDB) {
-			item._id
-			menuMap.set((item as any)._id.toString(), item as MenuItemDocument);
+			menuMap.set(item._id.toString(), item);
 		}
 
-		const snapshots: OrderItem[] = [];
+		const snapshots: OrderItemSnapshot[] = [];
 		for (const i of mergedInputs) {
 			const menuItemId = ObjectIdUtil.toObjectId(i.menu_item_id, "menu_item_id");
 			const menuItem = menuMap.get(menuItemId.toString());
@@ -1259,18 +1265,18 @@ export class OrderService {
 				status: OrderItemStatus.PENDING,
 				notes: StringUtil.normalizeNullableString(i.notes),
 				created_at: new Date(),
-			} as OrderItem);
+			});
 		}
 
 		return snapshots;
 	}
 
-	private recomputeOrderTotals(order: OrderDocument): void {
-		const items = (order.items ?? []) as unknown as OrderItem[];
+	private recomputeOrderTotals(order: OrderReadModel): void {
+		const items = order.items ?? [];
 		const subtotal = this.computeSubtotal(items);
 		const discountAmount = this.resolveDiscountAmount(
 			order.discount_type,
-			Number((order as any).discount_value ?? 0),
+			Number(order.discount_value ?? 0),
 			subtotal,
 		);
 
@@ -1385,10 +1391,10 @@ export class OrderService {
 		}
 	}
 
-	private findOrderItemOrThrow(order: OrderDocument, itemId: Types.ObjectId): OrderItem {
-		const item = (order.items as any[]).find(
+	private findOrderItemOrThrow(order: OrderReadModel, itemId: Types.ObjectId): OrderItem {
+		const item = order.items.find(
 			(it) => it._id && it._id.toString() === itemId.toString(),
-		) as OrderItem | undefined;
+		);
 
 		if (!item) {
 			throw new NotFoundException(
@@ -1486,12 +1492,12 @@ export class OrderService {
 		}
 	}
 
-	private async invalidateOrderWriteCaches(order: OrderDocument, includeList: boolean): Promise<void> {
-		const keys: string[] = [`${CACHE_ORDER_PREFIX}${this.readEntityId(order as any)}`];
+	private async invalidateOrderWriteCaches(order: OrderReadModel, includeList: boolean): Promise<void> {
+		const keys: string[] = [`${CACHE_ORDER_PREFIX}${this.readEntityId(order)}`];
 
 		if (includeList) {
-			const restaurantId = ObjectIdUtil.toObjectId((order as any).restaurant_id, "restaurant_id");
-			const dateKey = this.getDateKeyFromDate((order as any).created_at ?? new Date());
+			const restaurantId = ObjectIdUtil.toObjectId(order.restaurant_id, "restaurant_id");
+			const dateKey = this.getDateKeyFromDate(order.created_at ?? new Date());
 			keys.push(`${CACHE_ORDER_LIST_PREFIX}${restaurantId.toString()}:${dateKey}`);
 		}
 
@@ -1520,14 +1526,7 @@ export class OrderService {
 		} as OrderItemInputDto));
 	}
 
-	private toPlainObject(entity: any): Record<string, any> {
-		if (entity && typeof entity.toObject === "function") {
-			return entity.toObject();
-		}
-		return { ...entity };
-	}
-
-	private readEntityId(entity: Record<string, any>): string {
+	private readEntityId(entity: { id?: string; _id?: Types.ObjectId | string }): string {
 		if (entity.id) return String(entity.id);
 		if (entity._id) return String(entity._id);
 		return "";
@@ -1535,7 +1534,7 @@ export class OrderService {
 
 	private async postOrderCacheUpdate(
 		resId: Types.ObjectId,
-		order: OrderDocument,
+		order: OrderReadModel,
 		tableId: Types.ObjectId | null,
 	): Promise<void> {
 		if (tableId) {
@@ -1550,6 +1549,6 @@ export class OrderService {
 			await this.redis.del(`${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`);
 		}
 
-		await this.invalidateOrderListCacheByDate( resId, (order as any).created_at );
+		await this.invalidateOrderListCacheByDate( resId, order.created_at );
 	}
 }

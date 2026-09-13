@@ -238,7 +238,6 @@ src/
 ├── queue/                  # BullMQ jobs
 ├── shared/                 # Shared services
 │   ├── mail/               # Email service
-│   ├── realtime/           # Server-Sent Events
 │   └── throttler/          # Rate limiting
 └── modules/                # Feature modules
     ├── auth/               # Authentication

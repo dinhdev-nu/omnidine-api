@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 import { OrderItem, OrderItemSchema } from './order-item.schema';
@@ -48,14 +49,6 @@ export enum OrderSource {
 @Schema({
   collection: 'orders',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-      ret.id = ret._id.toString();
-      delete ret.__v;
-      return ret;
-    },
-  },
 })
 export class Order {
   @Prop({ type: String, required: true, maxlength: 30 })
@@ -138,6 +131,8 @@ export class Order {
 
   @Prop({ type: String, default: null })
   cancel_reason: string | null;
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);
@@ -150,3 +145,4 @@ OrderSchema.index({ restaurant_id: 1, payment_status: 1 });
 OrderSchema.index({ restaurant_id: 1, table_id: 1 });
 OrderSchema.index({ restaurant_id: 1, staff_id: 1 });
 OrderSchema.index({ restaurant_id: 1, user_id: 1 });
+export type OrderReadModel = MongoReadModel<Order>;

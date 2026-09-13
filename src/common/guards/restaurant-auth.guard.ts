@@ -5,7 +5,7 @@ import { Request } from "express";
 import { ForbiddenException, UnauthorizedException } from "../exceptions";
 import { ERROR_CODE } from "../constants/error-code.constant";
 import { USER_PAYLOAD } from "./jwt-auth.guard";
-import { AccessTokenPayload } from "src/modules/auth/auth.service";
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import { RestaurantService } from "src/modules/restaurant/restaurant.service";
 import { StaffService } from "src/modules/restaurant/staff/staff.service";
 import { Types } from "mongoose";

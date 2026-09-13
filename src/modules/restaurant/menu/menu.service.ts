@@ -1,3 +1,20 @@
+import { responseCacheKey } from 'src/common/utils/response.util';
+import { toJsonValue } from 'src/common/utils/json.util';
+import {
+  toMenuCategoryResponse,
+  toMenuItemResponse,
+  toPublicMenuSearchItemResponse,
+  toMenuImageResponse,
+  toPublicMenuResponse,
+} from './mappers/menu-response.mapper';
+import type {
+  MenuCategoryResponse,
+  MenuItemResponse,
+  MenuCategoryListItem,
+  MenuItemListResponse,
+  PublicMenuResponse,
+  PublicMenuSearchResponse,
+} from './types/menu-response.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import Redis from "ioredis";
@@ -9,7 +26,6 @@ import {
     NotFoundException,
     TooManyRequestException,
 } from "src/common/exceptions";
-import { IPaginatedResult } from "src/common/interfaces/paginated-result.interface";
 import {
     AddMenuItemImageDto,
     CreateMenuCategoryDto,
@@ -36,19 +52,18 @@ import {
 } from "./repositories/menu-item.repository";
 import { MenuItemImage } from "./schemas/menu-item.schema";
 import { RestaurantService } from "../restaurant.service";
-import { ObjectUtil } from "src/common/utils/object.util";
 import { ObjectIdUtil } from "src/common/utils/object-id.util";
 import { IOrderRepository } from "src/modules/order/repositories/order.repository";
 
-const CACHE_MENU_CATEGORIES_PREFIX = "menu:categories:";
+const CACHE_MENU_CATEGORIES_PREFIX = responseCacheKey("menu:categories:");
 const CACHE_MENU_CATEGORIES_TTL_SECONDS = 300;
-const CACHE_MENU_ITEM_PREFIX = "menu:item:";
+const CACHE_MENU_ITEM_PREFIX = responseCacheKey("menu:item:");
 const CACHE_MENU_ITEM_TTL_SECONDS = 300;
-const CACHE_MENU_ITEMS_PREFIX = "menu:items:";
+const CACHE_MENU_ITEMS_PREFIX = responseCacheKey("menu:items:");
 const CACHE_MENU_ITEMS_TTL_SECONDS = 300;
-const CACHE_MENU_PUBLIC_PREFIX = "menu:public:";
+const CACHE_MENU_PUBLIC_PREFIX = responseCacheKey("menu:public:");
 const CACHE_MENU_PUBLIC_TTL_SECONDS = 600;
-const CACHE_MENU_ITEM_SEARCH_PREFIX = "menu:search:"; // + q
+const CACHE_MENU_ITEM_SEARCH_PREFIX = responseCacheKey("menu:search:"); // + q
 const CACHE_MENU_ITEM_SEARCH_TTL_SECONDS = 600;
 
 const RATE_LIMIT_MENU_WRITE_PREFIX = "ratelimit:menu:write:";
@@ -91,7 +106,7 @@ export class MenuService {
     async createCategory(
         resId: Types.ObjectId,
         payload: CreateMenuCategoryDto,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<MenuCategoryResponse> {
         await this.checkWriteRateLimit(
             resId,
             "Tạo danh mục quá nhiều lần, vui lòng thử lại sau",
@@ -123,21 +138,21 @@ export class MenuService {
         // Invalidate cache
         await this.invalidateCategoryCaches(resId);
 
-        return this.toPlainObject(created);
+        return toMenuCategoryResponse(created);
     }
 
     async listCategories(
         resId: Types.ObjectId,
         query: ListMenuCategoryQueryDto = {},
-    ): Promise<{ data: Record<string, unknown>[] }> {
+    ): Promise<{ data: MenuCategoryListItem[] }> {
         const includeInactive = query.include_inactive === true;
         const cacheKey = `${CACHE_MENU_CATEGORIES_PREFIX}${resId.toString()}`;
 
-        let fullList: Record<string, unknown>[];
+        let fullList: MenuCategoryListItem[];
 
         const cached = await this.redis.get(cacheKey);
         if (cached) {
-            fullList = JSON.parse(cached) as Record<string, unknown>[];
+            fullList = JSON.parse(cached) as MenuCategoryListItem[];
         } else {
             const [categories, itemCountMap] = await Promise.all([
                 this.menuCategoryRepository.listByRestaurant(resId),
@@ -145,10 +160,7 @@ export class MenuService {
             ]);
 
             fullList = categories.map((category) => {
-                const mapped = this.toPlainObject(category);
-                const id = category._id.toString();
-                mapped.item_count = itemCountMap[id] ?? 0;
-                return mapped;
+                return { ...toMenuCategoryResponse(category), item_count: itemCountMap[category._id.toString()] ?? 0 };
             });
 
             await this.redis.set(
@@ -170,7 +182,7 @@ export class MenuService {
         resId: Types.ObjectId,
         categoryId: Types.ObjectId,
         payload: UpdateMenuCategoryDto,
-    ): Promise<{ updated: boolean; category: Record<string, unknown> }> {
+    ): Promise<{ updated: boolean; category: MenuCategoryResponse }> {
         await this.checkWriteRateLimit(
             resId,
             "Cập nhật danh mục quá nhiều lần, vui lòng thử lại sau",
@@ -208,7 +220,7 @@ export class MenuService {
 
         return {
             updated: true,
-            category: this.toPlainObject(updated),
+            category: toMenuCategoryResponse(updated),
         };
     }
 
@@ -321,7 +333,7 @@ export class MenuService {
     async createItem(
         resId: Types.ObjectId,
         payload: CreateMenuItemDto,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<MenuItemResponse> {
         const { category_id } = payload
 
         await this.checkWriteRateLimit(resId);
@@ -368,13 +380,13 @@ export class MenuService {
         });
         await this.invalidateSearchCaches(resId);
 
-        return this.toPlainObject(created);
+        return toMenuItemResponse(created);
     }
 
     async listItems(
         resId: Types.ObjectId,
         query: ListMenuItemsQueryDto = {},
-    ): Promise<IPaginatedResult<Record<string, unknown>>> {
+    ): Promise<MenuItemListResponse> {
         const {
             page = 1,
             limit = 50,
@@ -398,7 +410,7 @@ export class MenuService {
         if (useCache && cacheKey) {
             const cached = await this.redis.get(cacheKey);
             if (cached) {
-                return JSON.parse(cached) as IPaginatedResult<Record<string, unknown>>;
+                return JSON.parse(cached) as MenuItemListResponse;
             }
         }
 
@@ -415,8 +427,8 @@ export class MenuService {
             filters,
         );
 
-        const response: IPaginatedResult<Record<string, unknown>> = {
-            data: result.data.map((item) => this.toPlainObject(item)),
+        const response: MenuItemListResponse = {
+            data: result.data.map((item) => toMenuItemResponse(item)),
             pagination: {
                 page,
                 limit,
@@ -440,17 +452,17 @@ export class MenuService {
     async getItemDetail(
         resId: Types.ObjectId,
         itemId: Types.ObjectId,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<MenuItemResponse> {
         // Authorize the resource scope before consulting Redis so warm-cache and
         // cold-cache requests enforce the same tenant boundary.
         const item = await this.getItemOrThrow(resId, itemId);
         const cacheKey = `${CACHE_MENU_ITEM_PREFIX}${resId.toString()}:${itemId.toString()}`;
         const cached = await this.redis.get(cacheKey);
         if (cached) {
-            return JSON.parse(cached) as Record<string, unknown>;
+            return JSON.parse(cached) as MenuItemResponse;
         }
 
-        const mapped = this.toPlainObject(item);
+        const mapped = toMenuItemResponse(item);
 
         await this.redis.set(
             cacheKey,
@@ -466,7 +478,7 @@ export class MenuService {
         resId: Types.ObjectId,
         itemId: Types.ObjectId,
         payload: UpdateMenuItemDto,
-    ): Promise<{ updated: boolean; item: Record<string, unknown> }> {
+    ): Promise<{ updated: boolean; item: MenuItemResponse }> {
         await this.checkWriteRateLimit(resId);
 
         const current = await this.getItemOrThrow(resId, itemId);
@@ -528,7 +540,7 @@ export class MenuService {
 
         return {
             updated: true,
-            item: this.toPlainObject(updated),
+            item: toMenuItemResponse(updated),
         };
     }
 
@@ -669,7 +681,7 @@ export class MenuService {
         const images = Array.isArray(updated.images) ? updated.images : [];
 
         return {
-            images,
+            images: images.map(toMenuImageResponse),
             count: images.length,
         };
     }
@@ -726,7 +738,7 @@ export class MenuService {
         const images = Array.isArray(updated.images) ? updated.images : [];
 
         return {
-            images,
+            images: images.map(toMenuImageResponse),
             count: images.length,
         };
     }
@@ -802,7 +814,7 @@ export class MenuService {
 
     async getPublicMenuBySlug(
         slug: string,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<PublicMenuResponse> {
         const restaurant = await this.restaurantService.getRestaurantDetailsBySlug(slug);
         if (!restaurant) {
             throw new NotFoundException(
@@ -811,34 +823,22 @@ export class MenuService {
             );
         }
 
-        const resId = ObjectIdUtil.toObjectId(restaurant._id as Types.ObjectId | string, "restaurant_id");
+        const resId = ObjectIdUtil.toObjectId(restaurant.id, "restaurant_id");
 
-        const publicCacheKey = `${CACHE_MENU_PUBLIC_PREFIX}${restaurant._id.toString()}`;
+        const publicCacheKey = `${CACHE_MENU_PUBLIC_PREFIX}${restaurant.id.toString()}`;
         const cached = await this.redis.get(publicCacheKey);
         if (cached) {
-            return JSON.parse(cached) as Record<string, unknown>;
+            return JSON.parse(cached) as PublicMenuResponse;
         }
 
         const categories = await this.menuCategoryRepository.listByRestaurant(resId);
         const activeCategories = categories.filter((cat) => cat.is_active === true);
-        const activeCategoryIds = activeCategories.map((cat) => ObjectIdUtil.toObjectId((cat as any)._id, "category_id"));
+        const activeCategoryIds = activeCategories.map((cat) => ObjectIdUtil.toObjectId(cat._id, "category_id"));
         const items = await this.menuItemRepository.listPublicAvailableByRestaurant(
             resId,
             activeCategoryIds,
         );
-        const categoryRows = activeCategories.map((cat) => {
-            return {
-                ...ObjectUtil.omit(this.toPlainObject(cat), ['_id', "restaurant_id", "sort_order", "__v"], ["created_at", "updated_at"]),
-                items: items
-                    .filter((item) => item.category_id && ObjectIdUtil.isSameObjectId(item.category_id, cat._id))
-                    .map((item) => ObjectUtil.pick(item, ["_id", "name", "description", "base_price", "images", "is_featured", "sort_order"], ["created_at", "updated_at"])),
-            }
-        })
-
-        const response = {
-            restaurant: ObjectUtil.omit(restaurant, ['owner_id', 'settings', "__v"], ["created_at", "updated_at"]),
-            categories: categoryRows,
-        };
+        const response = toPublicMenuResponse(restaurant, activeCategories, items);
 
         await this.redis.set(
             publicCacheKey,
@@ -852,14 +852,14 @@ export class MenuService {
     async searchPublicMenuItem(
         slug: string,
         query: PublicMenuSearchQueryDto,
-    ): Promise<IPaginatedResult<Record<string, unknown>> & { query: string }> {
+    ): Promise<PublicMenuSearchResponse> {
         const { q, page = 1, limit = 20 } = query;
 
         
         
         const restaurant = await this.restaurantService.getRestaurantDetailsBySlug(slug);
         const resId = ObjectIdUtil.toObjectId(
-            restaurant._id as Types.ObjectId | string,
+            restaurant.id,
             "restaurant_id",
         );
         
@@ -868,7 +868,7 @@ export class MenuService {
         if (useCache) {
             const cached = await this.redis.get(cacheKey);
             if (cached) {
-                const parsed = JSON.parse(cached) as IPaginatedResult<Record<string, unknown>> & { query: string };
+                const parsed = JSON.parse(cached) as PublicMenuSearchResponse;
                 if (parsed.query === q) {
                     return parsed;
                 }
@@ -882,9 +882,9 @@ export class MenuService {
             limit,
         );
 
-        const response: IPaginatedResult<Record<string, unknown>> & { query: string } = {
+        const response: PublicMenuSearchResponse = toJsonValue({
             query: q,
-            data: searchResult.data,
+            data: searchResult.data.map(toPublicMenuSearchItemResponse),
             pagination: {
                 page,
                 limit,
@@ -892,7 +892,7 @@ export class MenuService {
                 total_pages: Math.max(Math.ceil(searchResult.total / limit), 1),
             },
 
-        }
+        });
 
         if (useCache) {
             await this.redis.set(
@@ -984,18 +984,6 @@ export class MenuService {
         }
     }
 
-    private toPlainObject(entity: any): Record<string, any> {
-        if (entity && typeof entity.toObject === "function") {
-            return entity.toObject();
-        }
-        return { ...entity };
-    }
-    private readEntityId(entity: Record<string, any>): string {
-        if (entity.id) return String(entity.id);
-        if (entity._id) return String(entity._id);
-        return "";
-    }
-
     private async checkWriteRateLimit(
         restaurantId: Types.ObjectId,
         message: string = "Vuot qua gioi han ghi menu trong 1 phut",
@@ -1081,7 +1069,7 @@ export class MenuService {
     private async invalidateSearchCaches(
         restaurantId: Types.ObjectId,
     ): Promise<void> {
-        // Xóa tất cả search cache cho restaurant này (key pattern: menu:search:resId:*)
+        // Xóa tất cả search cache cho restaurant này (key pattern: response:v2:menu:search:resId:*)
         const pattern = `${CACHE_MENU_ITEM_SEARCH_PREFIX}${restaurantId.toString()}:*`;
         const keys = await this.redis.keys(pattern);
         if (keys.length > 0) {

@@ -1,32 +1,53 @@
 import { BaseRepository, IBaseRepository } from "src/common/repositories/base.repository";
-import { RestaurantDocument, Restaurant } from "../schemas/restaurant.schema";
+import { RestaurantReadModel, Restaurant } from "../schemas/restaurant.schema";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { FilterQuery, Model, PipelineStage, Types } from "mongoose";
 import { SearchRestaurantDto } from "../dto/restaurant.dto";
 
 
+export type RestaurantSearchReadModel = Pick<
+    RestaurantReadModel,
+    | '_id'
+    | 'name'
+    | 'slug'
+    | 'description'
+    | 'cuisine_type'
+    | 'price_range'
+    | 'logo_url'
+    | 'cover_image_url'
+    | 'address'
+    | 'city'
+    | 'district'
+    | 'ward'
+    | 'latitude'
+    | 'longitude'
+    | 'phone'
+    | 'operating_hours'
+    | 'accepts_online_orders'
+> & { distance_km: number | null };
+
 export interface ISearchResult {
-    data: Partial<RestaurantDocument>[];
+    data: RestaurantSearchReadModel[];
     pagination: { page: number, limit: number, total: number, total_pages: number };
 }
 
-export interface IRestaurantRepository extends IBaseRepository<RestaurantDocument> {
-    getBySlug(slug: string): Promise<RestaurantDocument | null>;
-    getResByIdWithOwnerCheck(resId: Types.ObjectId): Promise<RestaurantDocument | null>;
+export interface IRestaurantRepository extends IBaseRepository<Restaurant> {
+    getBySlug(slug: string): Promise<RestaurantReadModel | null>;
+    getResByIdWithOwnerCheck(resId: Types.ObjectId): Promise<RestaurantReadModel | null>;
     getCountByOwner(ownerId: Types.ObjectId): Promise<number>;
-    getListByOwner(ownerId: Types.ObjectId, page?: number, limit?: number, status?: string): Promise<RestaurantDocument[]>;
+    getListByOwner(ownerId: Types.ObjectId, page?: number, limit?: number, status?: string): Promise<RestaurantReadModel[]>;
     softDelete(id: Types.ObjectId): Promise<boolean>;
     search(dto: SearchRestaurantDto): Promise<ISearchResult>;
 }
 
 @Injectable()
 export class RestaurantRepository
-extends BaseRepository<RestaurantDocument>
+extends BaseRepository<Restaurant>
 implements IRestaurantRepository {
     constructor(
         @InjectModel(Restaurant.name) 
-        private readonly restaurantModel: Model<RestaurantDocument>,
+        private readonly restaurantModel: Model<Restaurant>,
     ) {
         super(restaurantModel);
     }
@@ -39,11 +60,11 @@ implements IRestaurantRepository {
         return result.modifiedCount > 0;
     }
 
-    async getResByIdWithOwnerCheck(resId: Types.ObjectId): Promise<RestaurantDocument | null> {
+    async getResByIdWithOwnerCheck(resId: Types.ObjectId): Promise<RestaurantReadModel | null> {
         return this.restaurantModel.findOne({ _id: resId, deleted_at: null }).lean().exec();
     }
 
-    async getBySlug(slug: string): Promise<RestaurantDocument | null> {
+    async getBySlug(slug: string): Promise<RestaurantReadModel | null> {
         return this.restaurantModel.findOne({ slug, deleted_at: null }).lean().exec();
     }
 
@@ -51,8 +72,8 @@ implements IRestaurantRepository {
         return this.restaurantModel.countDocuments({ owner_id: ownerId, deleted_at: null }).exec();
     }
 
-    async getListByOwner(ownerId: Types.ObjectId, page = 1, limit = 10, status?: string): Promise<RestaurantDocument[]> {
-        const filter: FilterQuery<RestaurantDocument> = { owner_id: ownerId, deleted_at: null };
+    async getListByOwner(ownerId: Types.ObjectId, page = 1, limit = 10, status?: string): Promise<RestaurantReadModel[]> {
+        const filter: FilterQuery<Restaurant> = { owner_id: ownerId, deleted_at: null };
         if (status === 'published') {
             filter.is_published = true;
         }
@@ -81,7 +102,7 @@ implements IRestaurantRepository {
         const hasText = q && q.trim() !== '';
 
         const pipeline: PipelineStage[] = [];
-        const query: FilterQuery<RestaurantDocument> = { deleted_at: null, is_published: true };
+        const query: FilterQuery<Restaurant> = { deleted_at: null, is_published: true };
 
         if (city) query.city = city;
         if (cuisine_type) query.cuisine_type = cuisine_type;
@@ -154,7 +175,7 @@ implements IRestaurantRepository {
             }
         })
 
-        const [result] = await this.restaurantModel.aggregate(pipeline).exec();
+        const [result] = await this.restaurantModel.aggregate<{ data: RestaurantSearchReadModel[]; metadata: Array<{ total: number }> }>(pipeline).exec();
 
         const total = result?.metadata[0]?.total || 0;
         const total_pages = Math.ceil(total / limit);

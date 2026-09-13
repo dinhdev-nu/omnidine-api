@@ -1,22 +1,38 @@
+import { toSessionResponse } from './mappers/user-response.mapper';
+import type { SessionResponse } from './types/user-response.types';
+import type {
+  AccessTokenPayload,
+  CachedSession,
+  RefreshTokenPayload,
+  RefreshTokenResponse,
+  TokenPair,
+} from './types/auth-contracts.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import { IUserRepository } from "./repositories/user.repository";
 import { CheckEmailDTO, LoginDTO, RegisterDTO, ResendOTPDTO, VerifyOTPDTO } from "./dto/auth.dto";
-import { BadRequestException, ConflictException, ForbiddenException, InternalServerException, NotFoundException, TooManyRequestException, UnauthorizedException } from "src/common/exceptions";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  TooManyRequestException,
+  UnauthorizedException,
+} from "src/common/exceptions";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { HashUtil } from "src/common/utils/hash.util";
 import { OtpUtils } from "src/common/utils/otp.util";
 import { Connection, Types } from "mongoose";
 import Redis from "ioredis";
 import { OTPProducer } from "src/queue/producers/otp.producer";
-import { UserDocument } from "./schemas/user.schema";
+import { UserReadModel } from "./schemas/user.schema";
 import { randomUUID } from "node:crypto";
 import { JwtService } from "@nestjs/jwt";
 import { AppConfigService } from "src/config/config.service";
 import { ISessionRepository } from "./repositories/session.repository";
 import { TimeUtil } from "src/common/utils/time.util";
 import { ObjectIdUtil } from "src/common/utils/object-id.util";
-import { DeviceInfo, UserSessionDocument } from "./schemas/user-session.schema";
+import { DeviceInfo } from "./schemas/user-session.schema";
 import { IOAuthProviderRepository } from "./repositories/oauth-provider.repository";
 import { InjectConnection } from "@nestjs/mongoose";
 import { PasswordResetStore } from "./password-reset.store";
@@ -60,24 +76,6 @@ type OTPValue = {
     otpHash: string;
     attempt: number;
 }
-export interface AccessTokenPayload {
-    sub: Types.ObjectId; // user id
-    system_role: 'user' | 'admin';
-    jti: string;
-    iat: number;
-    exp: number;
-}
-
-interface SessionData {
-    user_id: Types.ObjectId;
-    system_role: 'user' | 'admin';
-    remember_me: boolean;
-}
-
-interface RefreshTokenPayload extends AccessTokenPayload {
-    version: number;
-}
-
 interface GoogleTokenResponse {
     access_token: string;
     refresh_token?: string;
@@ -257,7 +255,7 @@ export class AuthService {
         }
         
         // Del old OTP
-        const KEY = `${OTP_EMAIL_PREFIX}${userExist._id}`;
+        const KEY = `${OTP_EMAIL_PREFIX}${userExist._id.toString()}`;
         await this.redis.del(KEY);
         
         // Create new OTP
@@ -307,7 +305,7 @@ export class AuthService {
         }
 
         // Get user 
-        let user: UserDocument | null = null;
+        let user: UserReadModel | null = null;
         if (dto.identifier_type === 'email') {
             user = await this.userRepository.findUserExistByEmail(dto.identifier);
         } else {
@@ -366,7 +364,7 @@ export class AuthService {
         }
     }
 
-    private async createSession(user: UserDocument, dto: LoginDTO){
+    private async createSession(user: Pick<UserReadModel, '_id' | 'system_role'>, dto: LoginDTO): Promise<TokenPair> {
 
         // Generate token pair
         const { access_token, refresh_token } = await this.generateTokenPair(
@@ -390,11 +388,12 @@ export class AuthService {
 
         // Save session to redis
         const KEY_SESSION = `${SESSION_PREFIX}${refreshTokenHash}`;
-        await this.redis.set(KEY_SESSION, JSON.stringify({
-            user_id: session.user_id,
+        const cachedSession: CachedSession = {
+            user_id: session.user_id.toString(),
             system_role: user.system_role,
             remember_me: session.remember_me
-        } as SessionData), 'EX', TimeUtil.parseTtlString(refresh_token_ttl))
+        };
+        await this.redis.set(KEY_SESSION, JSON.stringify(cachedSession), 'EX', TimeUtil.parseTtlString(refresh_token_ttl))
 
         // Update user 
         await this.userRepository.update(user._id, {
@@ -408,11 +407,11 @@ export class AuthService {
         }
     }
 
-    async refreshToken(refresh_token: string): Promise<{ access_token: string, refresh_token?: string, remember_me?: boolean}> { 
+    async refreshToken(refresh_token: string): Promise<RefreshTokenResponse> {
         // Verify refresh token
         let payload: RefreshTokenPayload;
         try {
-            payload = this.jwt.verify(refresh_token, { secret: this.config.jwt.refreshSecret, algorithms: ['HS256'] });
+            payload = this.jwt.verify<RefreshTokenPayload>(refresh_token, { secret: this.config.jwt.refreshSecret, algorithms: ['HS256'] });
         } catch (err: any) {
               if (err.name === "TokenExpiredError") throw new UnauthorizedException(ERROR_CODE.TOKEN_EXPIRED, "Token hết hạn");
                 throw new UnauthorizedException(ERROR_CODE.UNAUTHORIZED, "Token không hợp lệ");
@@ -423,7 +422,7 @@ export class AuthService {
         const KEY_SESSION = `${SESSION_PREFIX}${hash}`;
         const rawSession = await this.redis.get(KEY_SESSION);
 
-        let session: UserSessionDocument | SessionData;
+        let session: CachedSession;
         if (!rawSession) {
             // Get DB
             const dbSession = await this.sessionRepository.findSessionByTokenHash(hash);
@@ -433,19 +432,20 @@ export class AuthService {
                     "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại."
                 )
             }
-            session = dbSession;
-            // Cache session to redis
-            await this.redis.set(KEY_SESSION, JSON.stringify({
-                user_id: dbSession.user_id,
+            session = {
+                user_id: dbSession.user_id.toString(),
                 system_role: payload.system_role,
                 remember_me: dbSession.remember_me
-            } as SessionData), 'EX', Math.floor((dbSession.expires_at.getTime() - Date.now()) / 1000))
+            };
+            // Cache the same JSON contract used on cache hits.
+            await this.redis.set(KEY_SESSION, JSON.stringify(session), 'EX', Math.floor((dbSession.expires_at.getTime() - Date.now()) / 1000))
         } else {
-            session = JSON.parse(rawSession) as SessionData;
+            session = JSON.parse(rawSession) as CachedSession;
         }
 
         // Check User 
-        const user = await this.userRepository.findById(payload.sub);
+        const userId = ObjectIdUtil.toObjectId(payload.sub, "sub");
+        const user = await this.userRepository.findById(userId);
         if (!user || user.deleted_at || user.status === 'banned' || user.status === 'inactive') {
             throw new ForbiddenException(ERROR_CODE.USER_STATUS_INVALID,`Tài khoản bị khóa.`)
         }
@@ -481,7 +481,7 @@ export class AuthService {
 
         // Generate new token pair
         const { access_token, refresh_token: newRefreshToken } = await this.generateTokenPair(
-            ObjectIdUtil.toObjectId(payload.sub, "sub"),
+            userId,
             payload.system_role,
             session.remember_me
         );
@@ -494,7 +494,7 @@ export class AuthService {
 
         // Create new session and update old session with transaction
         await this.sessionRepository.create({
-            user_id: ObjectIdUtil.toObjectId(payload.sub, "sub"),
+            user_id: userId,
             expires_at: new Date(Date.now() + TimeUtil.parseTtlString(newTtl) * 1000),
             remember_me: session.remember_me,
             token_hash: newHash,
@@ -503,15 +503,16 @@ export class AuthService {
         })
 
         // Update Redis
-        const newSessionData: SessionData = {
-            user_id: ObjectIdUtil.toObjectId(payload.sub, "sub"),
+        const newSessionData: CachedSession = {
+            user_id: payload.sub,
             system_role: payload.system_role,
             remember_me: session.remember_me
         }
+        const rotationResult: TokenPair = { access_token, refresh_token: newRefreshToken };
         await Promise.all([
             this.redis.set(`${SESSION_PREFIX}${newHash}`, JSON.stringify(newSessionData), 'EX', TimeUtil.parseTtlString(newTtl)),
             this.redis.del(KEY_SESSION),
-            this.redis.set(resultKey, JSON.stringify({ access_token, refresh_token: newRefreshToken }), 'EX', 10),
+            this.redis.set(resultKey, JSON.stringify(rotationResult), 'EX', 10),
             this.redis.del(lockKey)
         ])
         
@@ -945,17 +946,10 @@ export class AuthService {
     async getSessions(
         user_id: Types.ObjectId,
         current_refresh_token: string
-    ): Promise<{ sessions: Array<any> }> {
+    ): Promise<{ sessions: SessionResponse[] }> {
         const sessions = await this.sessionRepository.findAllByUserId(user_id);
         const hash = await HashUtil.hashWithSHA256(current_refresh_token);
-        const mapped = sessions.map(s => ({
-            session_id: s._id,
-            device_info: s.device_info,
-            ip_address: s.ip_address,
-            created_at: s.created_at,
-            expires_at: s.expires_at,
-            is_current: s.token_hash === hash,
-        }))
+        const mapped = sessions.map(session => toSessionResponse(session, hash));
 
         return { sessions:  mapped};
     }
@@ -1253,12 +1247,12 @@ export class AuthService {
         user_id: Types.ObjectId,
         system_role: 'user' | 'admin',
         remember_me: boolean
-    ): Promise<{ access_token: string, refresh_token: string}> {
+    ): Promise<TokenPair> {
         // Generate accsss token
         const now = Math.floor(Date.now() / 1000);
         const refreshTokenTtl = remember_me ? this.config.jwt.refreshTtl : REFRESH_TTL_NOT_REMEMBER;
         const accessTokenPayload: AccessTokenPayload = {
-            sub: user_id,
+            sub: user_id.toString(),
             system_role: system_role,
             jti: randomUUID(),
             iat: now,
@@ -1266,7 +1260,7 @@ export class AuthService {
         }
         // Generate refresh token
         const refreshTokenPayload: RefreshTokenPayload = {
-            sub: user_id,
+            sub: user_id.toString(),
             system_role: system_role,
             jti: randomUUID(),
             version: 1,
@@ -1286,11 +1280,11 @@ export class AuthService {
 
     
 
-    private async waitForRotationResult(resultKey: string): Promise<any> {
+    private async waitForRotationResult(resultKey: string): Promise<TokenPair> {
         let attempts = 0;
         while (attempts < 10) { // Thử tối đa 5 giây (mỗi lần 500ms)
             const cached = await this.redis.get(resultKey);
-            if (cached) return JSON.parse(cached);
+            if (cached) return JSON.parse(cached) as TokenPair;
             
             await new Promise(res => setTimeout(res, 500));
             attempts++;

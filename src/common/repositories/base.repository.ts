@@ -1,48 +1,50 @@
-import { ClientSession, Document, FilterQuery, Model, UpdateQuery } from "mongoose";
+import type { MongoReadModel } from './mongo-read-model.type';
+import { ClientSession, HydratedDocument, FilterQuery, Model, UpdateQuery } from "mongoose";
 import { Types } from "mongoose";
 
 export interface IBaseRepository<T> {
-    findAll(filter?: Partial<T>): Promise<T[]>;
-    findById(id: Types.ObjectId): Promise<T | null>;
-    findOne(filter: Partial<T>): Promise<T | null>;
-    findByIdAndUpdate(id: Types.ObjectId, data: Partial<T>, session?: ClientSession): Promise<T | null>;
-    create(data: Partial<T>, session?: ClientSession): Promise<T>;
-    update(id: Types.ObjectId, data: Partial<T>, session?: ClientSession): Promise<T | null>;
+    findAll(filter?: FilterQuery<T>): Promise<MongoReadModel<T>[]>;
+    findById(id: Types.ObjectId): Promise<MongoReadModel<T> | null>;
+    findOne(filter: FilterQuery<T>): Promise<MongoReadModel<T> | null>;
+    findByIdAndUpdate(id: Types.ObjectId, data: UpdateQuery<T>, session?: ClientSession): Promise<MongoReadModel<T> | null>;
+    create(data: Partial<T>, session?: ClientSession): Promise<HydratedDocument<T>>;
+    update(id: Types.ObjectId, data: UpdateQuery<T>, session?: ClientSession): Promise<MongoReadModel<T> | null>;
     delete(id: Types.ObjectId, session?: ClientSession): Promise<boolean>;
-    count(filter?: Partial<T>): Promise<number>;
+    count(filter?: FilterQuery<T>): Promise<number>;
 }
 
-export abstract class BaseRepository<T extends Document> implements IBaseRepository<T> {
+export abstract class BaseRepository<T> implements IBaseRepository<T> {
     constructor(protected readonly model: Model<T>){}
 
-    async findAll(filter: FilterQuery<T> = {}): Promise<T[]> {
-        return this.model.find(filter).lean().exec() as Promise<T[]>;
+    async findAll(filter: FilterQuery<T> = {}): Promise<MongoReadModel<T>[]> {
+        return this.model.find(filter).lean<MongoReadModel<T>[]>().exec();
     }
 
-    async findById(id: Types.ObjectId): Promise<T | null> {
-        return this.model.findById(id).lean().exec() as Promise<T | null>;
+    async findById(id: Types.ObjectId): Promise<MongoReadModel<T> | null> {
+        return this.model.findById(id).lean<MongoReadModel<T> | null>().exec();
     }
 
-    async findOne(filter: FilterQuery<T>): Promise<T | null> {
-        return this.model.findOne(filter).lean().exec() as Promise<T | null>;
+    async findOne(filter: FilterQuery<T>): Promise<MongoReadModel<T> | null> {
+        return this.model.findOne(filter).lean<MongoReadModel<T> | null>().exec();
     }
 
-    async findByIdAndUpdate(id: Types.ObjectId, data: UpdateQuery<T>, session?: ClientSession): Promise<T | null> {
-        return this.model.findByIdAndUpdate(id, data, { new: true, session }).lean().exec() as Promise<T | null>;
+    async findByIdAndUpdate(id: Types.ObjectId, data: UpdateQuery<T>, session?: ClientSession): Promise<MongoReadModel<T> | null> {
+        return this.model.findByIdAndUpdate(id, data, { new: true, session }).lean<MongoReadModel<T> | null>().exec();
     }
 
-    async create(data: Partial<T>, session?: ClientSession): Promise<T> {
+    async create(data: Partial<T>, session?: ClientSession): Promise<HydratedDocument<T>> {
         const doc = new this.model(data);
-        return doc.save({ session }) as Promise<T>;
+        // Mongoose's generic constructor cannot infer T here; save returns a hydrated document.
+        return doc.save({ session }) as Promise<HydratedDocument<T>>;
     }
 
-    async update(id: Types.ObjectId, data: UpdateQuery<T>, session?: ClientSession): Promise<T | null> {
+    async update(id: Types.ObjectId, data: UpdateQuery<T>, session?: ClientSession): Promise<MongoReadModel<T> | null> {
         return this.model.findByIdAndUpdate(
             id,
             data,
             { new: true, session }
-        ).lean()
-        .exec() as Promise<T | null>; 
+        ).lean<MongoReadModel<T> | null>()
+        .exec();
     }
 
     async delete(id: Types.ObjectId, session?: ClientSession): Promise<boolean> {

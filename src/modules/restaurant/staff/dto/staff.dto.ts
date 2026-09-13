@@ -241,6 +241,12 @@ export class StaffCreateResponseDto {
 }
 
 export class StaffListItemResponseDto {
+    @ApiProperty({ type: String, nullable: true, description: "Email nhân viên" })
+    email: string | null;
+
+    @ApiProperty({ type: String, nullable: true, description: "Số điện thoại nhân viên" })
+    phone: string | null;
+
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9c2f", description: "ID staff", type: String })
     id: string;
 
@@ -311,7 +317,7 @@ export class ListStaffResponseDto {
 
 export class StaffDetailWithoutPermissionsResponseDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9c2f", description: "ObjectId staff", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9c9a", description: "ObjectId nhà hàng", type: String })
     restaurant_id: string;

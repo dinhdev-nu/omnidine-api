@@ -5,6 +5,7 @@ import { BaseRepository, IBaseRepository } from "src/common/repositories/base.re
 import { Order, OrderDocument } from "src/modules/order/schemas/order.schema";
 import {
     Staff,
+    StaffReadModel,
     StaffDocument,
     StaffPermissionKey,
     StaffPosition,
@@ -19,6 +20,10 @@ const ACTIVE_ORDER_STATUSES = [
     "delivering",
 ];
 
+export type StaffWithRestaurantReadModel = Omit<StaffReadModel, 'restaurant_id'> & {
+    restaurant_id: { _id: Types.ObjectId; ownerId?: Types.ObjectId } | null;
+};
+
 export interface IStaffQueryFilters {
     status?: StaffStatus;
     position?: StaffPosition;
@@ -27,7 +32,7 @@ export interface IStaffQueryFilters {
 }
 
 export interface IStaffListResult {
-    data: StaffDocument[];
+    data: StaffReadModel[];
     total: number;
 }
 
@@ -40,59 +45,59 @@ export interface IBaseUpdateStaffFields {
     avatar_url?: string | null;
 }
 
-export interface IStaffRepository extends IBaseRepository<StaffDocument> {
+export interface IStaffRepository extends IBaseRepository<Staff> {
     findByRestaurantId(restaurantId: Types.ObjectId, filters?: IStaffQueryFilters): Promise<IStaffListResult>;
     findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
-    ): Promise<StaffDocument | null>;
+    ): Promise<StaffReadModel | null>;
     findByEmployeeCodeInRestaurant(
         restaurantId: Types.ObjectId,
         employeeCode: string,
-    ): Promise<StaffDocument | null>;
+    ): Promise<StaffReadModel | null>;
     findByUserInRestaurant(
         restaurantId: Types.ObjectId,
         userId: Types.ObjectId,
         excludeStaffId?: Types.ObjectId,
-    ): Promise<StaffDocument | null>;
-    findByIdWithRestaurant(staffId: Types.ObjectId): Promise<StaffDocument | null>;
+    ): Promise<StaffReadModel | null>;
+    findByIdWithRestaurant(staffId: Types.ObjectId): Promise<StaffWithRestaurantReadModel | null>;
     createOne(data: Partial<Staff>): Promise<StaffDocument>;
     updateFieldsInRestaurant(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         data: Partial<IBaseUpdateStaffFields>,
-    ): Promise<StaffDocument | null>;
+    ): Promise<StaffReadModel | null>;
     updateStaffStatus(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         status: StaffStatus,
-    ): Promise<StaffDocument | null>;
+    ): Promise<StaffReadModel | null>;
     updatePermissions(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         permissions: Record<StaffPermissionKey, boolean>,
-    ): Promise<StaffDocument | null>;
+    ): Promise<StaffReadModel | null>;
     linkUserAccount(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         userId: Types.ObjectId,
-    ): Promise<StaffDocument | null>;
-    softDeleteInRestaurant(restaurantId: Types.ObjectId, staffId: Types.ObjectId): Promise<StaffDocument | null>;
+    ): Promise<StaffReadModel | null>;
+    softDeleteInRestaurant(restaurantId: Types.ObjectId, staffId: Types.ObjectId): Promise<StaffReadModel | null>;
 }
 
 @Injectable()
 export class StaffRepository
-    extends BaseRepository<StaffDocument>
+    extends BaseRepository<Staff>
     implements IStaffRepository
 {
     constructor(
         @InjectModel(Staff.name)
-        private readonly staffModel: Model<StaffDocument>,
+        private readonly staffModel: Model<Staff>,
     ) {
         super(staffModel);
     }
 
-    private baseQuery(restaurantId: Types.ObjectId): FilterQuery<StaffDocument> {
+    private baseQuery(restaurantId: Types.ObjectId): FilterQuery<Staff> {
         return {
             restaurant_id: restaurantId,
             deleted_at: null,
@@ -106,7 +111,7 @@ export class StaffRepository
         const { page = 1, limit = 50 } = filters;
         const skip = (page - 1) * limit;
 
-        const query: FilterQuery<StaffDocument> = this.baseQuery(restaurantId);
+        const query: FilterQuery<Staff> = this.baseQuery(restaurantId);
 
         if (filters.status) query.status = filters.status;
         if (filters.position) query.position = filters.position;
@@ -124,7 +129,7 @@ export class StaffRepository
         ]);
 
         return {
-            data: data as StaffDocument[],
+            data: data,
             total,
         };
     }
@@ -132,7 +137,7 @@ export class StaffRepository
     async findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
-    ): Promise<StaffDocument | null> {
+    ): Promise<StaffReadModel | null> {
         return this.staffModel
             .findOne({
                 _id: staffId,
@@ -140,14 +145,14 @@ export class StaffRepository
                 deleted_at: null,
             })
             .select("-__v")
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
     async findByEmployeeCodeInRestaurant(
         restaurantId: Types.ObjectId,
         employeeCode: string,
-    ): Promise<StaffDocument | null> {
+    ): Promise<StaffReadModel | null> {
         return this.staffModel
             .findOne({
                 restaurant_id: restaurantId,
@@ -155,16 +160,16 @@ export class StaffRepository
                 deleted_at: null,
             })
             .select("-__v")
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
     async findByUserInRestaurant(
         restaurantId: Types.ObjectId,
         userId: Types.ObjectId,
         excludeStaffId?: Types.ObjectId,
-    ): Promise<StaffDocument | null> {
-        const query: FilterQuery<StaffDocument> = {
+    ): Promise<StaffReadModel | null> {
+        const query: FilterQuery<Staff> = {
             restaurant_id: restaurantId,
             user_id: userId,
             deleted_at: null,
@@ -176,31 +181,31 @@ export class StaffRepository
 
         return this.staffModel
             .findOne(query)
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
-    async findByIdWithRestaurant(staffId: Types.ObjectId): Promise<StaffDocument | null> {
+    async findByIdWithRestaurant(staffId: Types.ObjectId): Promise<StaffWithRestaurantReadModel | null> {
         return this.staffModel
             .findById(staffId)
             .populate({
                 path: "restaurant_id",
                 select: "_id ownerId",
             })
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffWithRestaurantReadModel | null>()
+            .exec();
     }
 
     async createOne(data: Partial<Staff>): Promise<StaffDocument> {
-        return this.staffModel.create(data) as Promise<StaffDocument>;
+        return this.staffModel.create(data);
     }
 
     async updateFieldsInRestaurant(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         data: IBaseUpdateStaffFields,
-    ): Promise<StaffDocument | null> {
-        const query: UpdateQuery<StaffDocument> = {};
+    ): Promise<StaffReadModel | null> {
+        const query: UpdateQuery<Staff> = {};
 
         if (data.full_name !== undefined) query.full_name = data.full_name;
         if (data.position !== undefined) query.position = data.position;
@@ -226,15 +231,15 @@ export class StaffRepository
                 { new: true },
             )
             .select("-__v")
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
     async updateStaffStatus(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         status: StaffStatus,
-    ): Promise<StaffDocument | null> {
+    ): Promise<StaffReadModel | null> {
         return this.staffModel
             .findOneAndUpdate(
                 {
@@ -250,15 +255,15 @@ export class StaffRepository
                 { new: true },
             )
             .select("-__v")
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
     async updatePermissions(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         permissions: Record<StaffPermissionKey, boolean>,
-    ): Promise<StaffDocument | null> {
+    ): Promise<StaffReadModel | null> {
         return this.staffModel
             .findOneAndUpdate(
                 {
@@ -274,15 +279,15 @@ export class StaffRepository
                 { new: true },
             )
             .select("-__v")
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
     async linkUserAccount(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
         userId: Types.ObjectId,
-    ): Promise<StaffDocument | null> {
+    ): Promise<StaffReadModel | null> {
         return this.staffModel
             .findOneAndUpdate(
                 {
@@ -298,14 +303,14 @@ export class StaffRepository
                 { new: true },
             )
             .select("-__v")
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
     async softDeleteInRestaurant(
         restaurantId: Types.ObjectId,
         staffId: Types.ObjectId,
-    ): Promise<StaffDocument | null> {
+    ): Promise<StaffReadModel | null> {
         return this.staffModel
             .findOneAndUpdate(
                 {
@@ -322,8 +327,8 @@ export class StaffRepository
                 { new: true },
             )
             .select("-__v")
-            .lean()
-            .exec() as Promise<StaffDocument | null>;
+            .lean<StaffReadModel | null>()
+            .exec();
     }
 
 }

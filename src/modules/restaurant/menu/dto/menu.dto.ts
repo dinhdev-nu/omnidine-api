@@ -1,6 +1,8 @@
+import { RestaurantDocumentResponseDto } from '../../dto/restaurant.dto';
 import {
     ApiProperty,
     ApiPropertyOptional,
+    OmitType,
     PartialType,
     PickType,
 } from "@nestjs/swagger";
@@ -441,7 +443,7 @@ export class MenuItemImageResponseDto {
 
 export class MenuCategoryResponseDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9101", description: "ObjectId danh muc", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9001", description: "ObjectId nha hang", type: String })
     restaurant_id: string;
@@ -529,13 +531,13 @@ export class DeleteResponseDto {
 
 export class MenuItemResponseDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9201", description: "ObjectId mon an", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9001", description: "ObjectId nha hang", type: String })
     restaurant_id: string;
 
-    @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9101", description: "ObjectId danh muc", type: String })
-    category_id: string;
+    @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9101", description: "ObjectId danh muc", type: String, nullable: true })
+    category_id: string | null;
 
     @ApiProperty({ example: "Pho Bo Tai", description: "Ten mon an", type: String })
     name: string;
@@ -650,185 +652,14 @@ export class MenuItemImagesMutationResponseDto {
     count: number;
 }
 
-export class PublicRestaurantLocationDto {
-    @ApiProperty({ enum: ["Point"], example: "Point", description: "GeoJSON type" })
-    type: string;
-
-    @ApiProperty({
-        type: [Number],
-        example: [106.7009, 10.7769],
-        description: "Toa do [longitude, latitude]",
-    })
-    coordinates: [number, number];
-}
-
-export class PublicDayHoursDto {
-    @ApiProperty({ example: "08:00", description: "Gio mo cua HH:mm", type: String })
-    open: string;
-
-    @ApiProperty({ example: "22:00", description: "Gio dong cua HH:mm", type: String })
-    close: string;
-
-    @ApiProperty({ example: false, description: "true neu dong cua ca ngay", type: Boolean })
-    closed: boolean;
-}
-
-export class PublicOperatingHoursDto {
-    @ApiPropertyOptional({ type: () => PublicDayHoursDto, description: "Thu Hai" })
-    mon?: PublicDayHoursDto;
-
-    @ApiPropertyOptional({ type: () => PublicDayHoursDto, description: "Thu Ba" })
-    tue?: PublicDayHoursDto;
-
-    @ApiPropertyOptional({ type: () => PublicDayHoursDto, description: "Thu Tu" })
-    wed?: PublicDayHoursDto;
-
-    @ApiPropertyOptional({ type: () => PublicDayHoursDto, description: "Thu Nam" })
-    thu?: PublicDayHoursDto;
-
-    @ApiPropertyOptional({ type: () => PublicDayHoursDto, description: "Thu Sau" })
-    fri?: PublicDayHoursDto;
-
-    @ApiPropertyOptional({ type: () => PublicDayHoursDto, description: "Thu Bay" })
-    sat?: PublicDayHoursDto;
-
-    @ApiPropertyOptional({ type: () => PublicDayHoursDto, description: "Chu Nhat" })
-    sun?: PublicDayHoursDto;
-}
-
-export class PublicMenuRestaurantDto {
-    @ApiProperty({ example: "Bep Nha Viet", description: "Ten nha hang", type: String })
-    name: string;
-
-    @ApiPropertyOptional({
-        example: "Nha hang chuyen mon Viet",
-        description: "Mo ta nha hang",
-        type: String,
-        nullable: true,
-    })
-    description: string | null;
-
-    @ApiPropertyOptional({
-        example: "Vietnamese",
-        description: "Loai hinh am thuc",
-        type: String,
-        nullable: true,
-    })
-    cuisine_type: string | null;
-
-    @ApiPropertyOptional({
-        example: 2,
-        description: "Muc gia trung binh 1-4",
-        type: Number,
-        nullable: true,
-    })
-    price_range: number | null;
-
-    @ApiPropertyOptional({
-        example: "https://res.cloudinary.com/demo/image/upload/v1/restaurants/logo.jpg",
-        description: "URL logo",
-        type: String,
-        nullable: true,
-    })
-    logo_url: string | null;
-
-    @ApiPropertyOptional({
-        example: "https://res.cloudinary.com/demo/image/upload/v1/restaurants/cover.jpg",
-        description: "URL anh bia",
-        type: String,
-        nullable: true,
-    })
-    cover_image_url: string | null;
-
-    @ApiProperty({
-        type: [String],
-        example: [
-            "https://res.cloudinary.com/demo/image/upload/v1/restaurants/gallery-1.jpg",
-            "https://res.cloudinary.com/demo/image/upload/v1/restaurants/gallery-2.jpg",
-        ],
-        description: "Danh sach anh gallery",
-    })
-    gallery_urls: string[];
-
-    @ApiProperty({ example: "123 Nguyen Hue, Quan 1", description: "Dia chi", type: String })
-    address: string;
-
-    @ApiProperty({ example: "Ho Chi Minh", description: "Thanh pho", type: String })
-    city: string;
-
-    @ApiPropertyOptional({ example: "Quan 1", description: "Quan/Huyen", type: String, nullable: true })
-    district: string | null;
-
-    @ApiPropertyOptional({ example: "Ben Nghe", description: "Phuong/Xa", type: String, nullable: true })
-    ward: string | null;
-
-    @ApiPropertyOptional({ example: 10.7769, description: "Vi do", type: Number, nullable: true })
-    latitude: number | null;
-
-    @ApiPropertyOptional({ example: 106.7009, description: "Kinh do", type: Number, nullable: true })
-    longitude: number | null;
-
-    @ApiProperty({ type: () => PublicRestaurantLocationDto, description: "Du lieu vi tri GeoJSON" })
-    location: PublicRestaurantLocationDto;
-
-    @ApiPropertyOptional({
-        example: "+84901234567",
-        description: "So dien thoai lien he",
-        type: String,
-        nullable: true,
-    })
-    phone: string | null;
-
-    @ApiPropertyOptional({
-        example: "contact@bepnhaviet.vn",
-        description: "Email lien he",
-        type: String,
-        nullable: true,
-    })
-    email: string | null;
-
-    @ApiPropertyOptional({
-        example: "https://bepnhaviet.vn",
-        description: "Website nha hang",
-        type: String,
-        nullable: true,
-    })
-    website: string | null;
-
-    @ApiProperty({ type: () => PublicOperatingHoursDto, description: "Gio hoat dong theo ngay" })
-    operating_hours: PublicOperatingHoursDto;
-
-    @ApiProperty({ example: "Asia/Ho_Chi_Minh", description: "Mui gio", type: String })
-    timezone: string;
-
-    @ApiProperty({ example: "VND", description: "Don vi tien te", type: String })
-    currency: string;
-
-    @ApiProperty({ example: 0.1, description: "Thue suat", type: Number })
-    tax_rate: number;
-
-    @ApiProperty({ example: 0.01, description: "Ti le phu thu dich vu", type: Number })
-    service_charge_rate: number;
-
-    @ApiProperty({ example: true, description: "Trang thai xuat ban", type: Boolean })
-    is_published: boolean;
-
-    @ApiProperty({ example: true, description: "Nha hang co nhan don online", type: Boolean })
-    accepts_online_orders: boolean;
-
-    @ApiPropertyOptional({
-        example: null,
-        description: "Thoi diem soft delete",
-        type: String,
-        nullable: true,
-        format: "date-time",
-    })
-    deleted_at: string | null;
-}
+export class PublicMenuRestaurantDto extends OmitType(
+    RestaurantDocumentResponseDto,
+    ['owner_id', 'settings', 'created_at', 'updated_at'] as const,
+) {}
 
 export class PublicMenuCategoryItemDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9201", description: "ObjectId mon an", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: "Pho Bo Tai", description: "Ten mon an", type: String })
     name: string;
@@ -852,6 +683,11 @@ export class PublicMenuCategoryItemDto {
 
     @ApiProperty({ example: 0, description: "Thu tu hien thi mon trong danh muc", type: Number })
     sort_order: number;
+    @ApiProperty({ type: String, format: 'date-time' })
+    created_at: string;
+
+    @ApiProperty({ type: String, format: 'date-time' })
+    updated_at: string;
 }
 
 export class PublicMenuCategoryDto {
@@ -891,7 +727,7 @@ export class PublicMenuBySlugResponseDto {
 
 export class PublicMenuSearchCategoryDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9101", description: "ObjectId danh muc", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: "Mon Nuoc", description: "Ten danh muc", type: String })
     name: string;
@@ -899,7 +735,7 @@ export class PublicMenuSearchCategoryDto {
 
 export class PublicMenuSearchItemDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9201", description: "ObjectId mon an", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: "Pho Bo Tai", description: "Ten mon an", type: String })
     name: string;

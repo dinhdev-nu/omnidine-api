@@ -588,8 +588,11 @@ export class PublicOrderController {
   @UseInterceptors(OptionalPublicUserInterceptor)
   async createPublicOrder(
     @Body() payload: CreatePublicOrderDto,
-    @CurrentUser('sub') userId?: Types.ObjectId | null,
+    @CurrentUser('sub') userId?: string | null,
   ) {
-    return this.orderService.createPublicOrder(payload, userId);
+    return this.orderService.createPublicOrder(
+      payload,
+      userId ? new Types.ObjectId(userId) : null,
+    );
   }
 }

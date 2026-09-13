@@ -40,7 +40,7 @@ import {
 } from "src/common/decorators";
 import { RESTAURANT_ROLE_INJECT } from "src/common/guards/restaurant-auth.guard";
 import { ParseObjectIdPipe } from "src/common/pipes/parse-id.pipe";
-import { AccessTokenPayload } from "src/modules/auth/auth.service";
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import { CreateStaffDto } from "./dto/create-staff.dto";
 import {
     CreateStaffPayloadDto,

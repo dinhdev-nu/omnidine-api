@@ -63,3 +63,9 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 ## Private Documentation
 docs.txt
+
+# Local code quality audit reports
+/audit/
+
+# Local tests
+/test/

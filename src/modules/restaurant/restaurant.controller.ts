@@ -40,7 +40,7 @@ import {
 } from "src/common/decorators";
 import { ParseObjectIdPipe } from "src/common/pipes/parse-id.pipe";
 import { SlugValidationPipe } from "src/common/pipes/slug.pipe";
-import { AccessTokenPayload } from "../auth/auth.service";
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import {
 	AddRestaurantGalleryImageDto,
 	CreateRestaurantDto,
@@ -148,7 +148,7 @@ export class RestaurantController {
 	@Post()
 	async createRestaurant(
 		@Body() dto: CreateRestaurantDto,
-		@CurrentUser("sub") ownerId: Types.ObjectId,
+		@CurrentUser("sub", ParseObjectIdPipe) ownerId: Types.ObjectId,
 	) {
 		return this.restaurantService.create(dto, ownerId);
 	}
@@ -221,7 +221,7 @@ export class RestaurantController {
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER, RESTAURANT_ROLE.STAFF)
 	async getRestaurantDetail(
 		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-		@CurrentUser("sub") userId: Types.ObjectId,
+		@CurrentUser("sub", ParseObjectIdPipe) userId: Types.ObjectId,
 	) {
 		return this.restaurantService.getRestaurantDetails(restaurantId, userId);
 	}
@@ -252,7 +252,7 @@ export class RestaurantController {
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateRestaurant(
 		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-		@CurrentUser("sub") userId: Types.ObjectId,
+		@CurrentUser("sub", ParseObjectIdPipe) userId: Types.ObjectId,
 		@Body() dto: UpdateRestaurantDto,
 	): Promise<UpdatedResponseDto> {
 		await this.restaurantService.updateRestaurant(dto, restaurantId, userId);
