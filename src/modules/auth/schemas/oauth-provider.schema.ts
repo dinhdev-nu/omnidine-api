@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { User } from './user.schema';
@@ -9,13 +10,6 @@ export type OAuthProviderName = 'google' | 'facebook' | 'apple' | 'zalo';
 @Schema({
   collection: 'oauth_providers',
   timestamps: { createdAt: 'created_at', updatedAt: false },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-      delete ret.__v;
-      return ret;
-    },
-  },
 })
 export class OAuthProvider {
   @Prop({
@@ -36,7 +30,7 @@ export class OAuthProvider {
   @Prop({ type: String, required: true, maxlength: 255 })
   provider_user_id: string;
 
-  created_at: Date;
+  declare created_at: Date;
 }
 
 export const OAuthProviderSchema = SchemaFactory.createForClass(OAuthProvider);
@@ -45,3 +39,4 @@ OAuthProviderSchema.index(
   { provider: 1, provider_user_id: 1 },
   { unique: true },
 );
+export type OAuthProviderReadModel = MongoReadModel<OAuthProvider>;

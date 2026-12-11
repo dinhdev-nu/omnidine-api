@@ -1,0 +1,6 @@
+interface:
+  display_name: "OmniDine BE"
+  short_description: "Đọc đặc tả và triển khai BE theo quy ước OmniDine"
+  default_prompt: "Dùng $omnidine-be-development để đọc đặc tả liên quan và thực hiện task BE theo cấu trúc, quy ước của dự án."
+policy:
+  allow_implicit_invocation: true

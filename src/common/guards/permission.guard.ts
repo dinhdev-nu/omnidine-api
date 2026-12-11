@@ -1,7 +1,8 @@
+import { IS_PUBLIC_KEY } from 'src/infrastructure/http/decorators/public.decorator';
 import { CanActivate, ExecutionContext, Injectable } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { RestaurantRole } from "../constants/restaurant-role.constant";
-import { IS_PUBLIC_KEY, IS_REQUIRE_RESTAURANT_KEY, REQUIRE_PERMISSION_KEY } from "../decorators";
+import { IS_REQUIRE_RESTAURANT_KEY, REQUIRE_PERMISSION_KEY } from 'src/common/decorators';
 import { RESTAURANT_ROLE_INJECT, STAFF_INJECT } from "./restaurant-auth.guard";
 import { ForbiddenException } from "../exceptions";
 import { ERROR_CODE } from "../constants/error-code.constant";

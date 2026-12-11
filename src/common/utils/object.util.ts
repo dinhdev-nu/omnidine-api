@@ -1,6 +1,3 @@
-import { iterator } from "rxjs/internal/symbol/iterator"
-
-
 export const ObjectUtil = {
     // Loại bỏ các trường có giá trị null
     removeNullFields<T extends object>(obj: T): Partial<T> {

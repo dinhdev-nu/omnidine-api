@@ -1,3 +1,5 @@
+import { Public } from 'src/infrastructure/http/decorators/public.decorator';
+import { ThrottleCustom } from 'src/infrastructure/throttling/throttle-custom.decorator';
 import {
     Body,
     Controller,
@@ -30,14 +32,8 @@ import {
 import { Types } from "mongoose";
 import { RESTAURANT_ROLE } from "src/common/constants/restaurant-role.constant";
 import { ROLE } from "src/common/constants/role.constant";
-import {
-    Public,
-    RequireRestaurant,
-    RestaurantRoles,
-    Roles,
-    ThrottleCustom,
-} from "src/common/decorators";
-import { ParseObjectIdPipe } from "src/common/pipes/parse-id.pipe";
+import { RequireRestaurant, RestaurantRoles, Roles } from 'src/common/decorators';
+import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { SlugValidationPipe } from "src/common/pipes/slug.pipe";
 import {
     AddMenuItemImageDto,
@@ -118,7 +114,7 @@ export class MenuController {
     @Post("categories")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async createCategory(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Body() payload: CreateMenuCategoryDto,
     ) {
         return this.menuService.createCategory(restaurantId, payload);
@@ -153,7 +149,7 @@ export class MenuController {
     @Get("categories")
     @RequireRestaurant()
     async listCategories(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Query() query: ListMenuCategoryQueryDto,
     ) {
         return this.menuService.listCategories(restaurantId, query);
@@ -183,7 +179,7 @@ export class MenuController {
     @Patch("categories/reorder")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async reorderCategories(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Body() payload: ReorderMenuCategoriesDto,
     ) {
         return this.menuService.reorderCategories(restaurantId, payload);
@@ -219,8 +215,8 @@ export class MenuController {
     @Patch("categories/:cat_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async updateCategory(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("cat_id", ParseObjectIdPipe) categoryId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("cat_id", ObjectIdPipe) categoryId: Types.ObjectId,
         @Body() payload: UpdateMenuCategoryDto,
     ) {
         return this.menuService.updateCategory(restaurantId, categoryId, payload);
@@ -256,8 +252,8 @@ export class MenuController {
     @Patch("categories/:cat_id/toggle")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async toggleCategory(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("cat_id", ParseObjectIdPipe) categoryId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("cat_id", ObjectIdPipe) categoryId: Types.ObjectId,
         @Body() payload: ToggleMenuCategoryDto,
     ) {
         return this.menuService.toggleCategoryActive(restaurantId, categoryId, payload);
@@ -293,8 +289,8 @@ export class MenuController {
     @Delete("categories/:cat_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async deleteCategory(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("cat_id", ParseObjectIdPipe) categoryId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("cat_id", ObjectIdPipe) categoryId: Types.ObjectId,
     ) {
         return this.menuService.deleteCategory(restaurantId, categoryId);
     }
@@ -323,7 +319,7 @@ export class MenuController {
     @Post("items")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async createItem(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Body() payload: CreateMenuItemDto,
     ) {
         return this.menuService.createItem(restaurantId, payload);
@@ -356,7 +352,7 @@ export class MenuController {
     @Get("items")
     @RequireRestaurant()
     async listItems(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Query() query: ListMenuItemsQueryDto,
     ) {
         return this.menuService.listItems(restaurantId, query);
@@ -386,7 +382,7 @@ export class MenuController {
     @Patch("items/reorder")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async reorderItems(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Body() payload: ReorderMenuItemsDto,
     ) {
         return this.menuService.reorderItems(restaurantId, payload);
@@ -420,8 +416,8 @@ export class MenuController {
     @Get("items/:item_id")
     @RequireRestaurant()
     async getItemDetail(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("item_id", ParseObjectIdPipe) itemId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("item_id", ObjectIdPipe) itemId: Types.ObjectId,
     ) {
         return this.menuService.getItemDetail(restaurantId, itemId);
     }
@@ -456,8 +452,8 @@ export class MenuController {
     @Patch("items/:item_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async updateItem(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("item_id", ParseObjectIdPipe) itemId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("item_id", ObjectIdPipe) itemId: Types.ObjectId,
         @Body() payload: UpdateMenuItemDto,
     ) {
         return this.menuService.updateItem(restaurantId, itemId, payload);
@@ -493,8 +489,8 @@ export class MenuController {
     @Patch("items/:item_id/availability")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async toggleItemAvailability(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("item_id", ParseObjectIdPipe) itemId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("item_id", ObjectIdPipe) itemId: Types.ObjectId,
         @Body() payload: ToggleMenuItemAvailabilityDto,
     ) {
         return this.menuService.toggleItemAvailability(restaurantId, itemId, payload);
@@ -530,8 +526,8 @@ export class MenuController {
     @Patch("items/:item_id/featured")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async toggleItemFeatured(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("item_id", ParseObjectIdPipe) itemId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("item_id", ObjectIdPipe) itemId: Types.ObjectId,
         @Body() payload: ToggleMenuItemFeaturedDto,
     ) {
         return this.menuService.toggleItemFeatured(restaurantId, itemId, payload);
@@ -567,8 +563,8 @@ export class MenuController {
     @Post("items/:item_id/images")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async addItemImage(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("item_id", ParseObjectIdPipe) itemId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("item_id", ObjectIdPipe) itemId: Types.ObjectId,
         @Body() payload: AddMenuItemImageDto,
     ) {
         return this.menuService.addItemImage(restaurantId, itemId, payload);
@@ -609,8 +605,8 @@ export class MenuController {
     @Delete("items/:item_id/images/:index")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async removeItemImage(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("item_id", ParseObjectIdPipe) itemId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("item_id", ObjectIdPipe) itemId: Types.ObjectId,
         @Param("index", ParseIntPipe) index: number,
     ) {
         return this.menuService.removeItemImage(restaurantId, itemId, index);
@@ -645,8 +641,8 @@ export class MenuController {
     @Delete("items/:item_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async softDeleteItem(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("item_id", ParseObjectIdPipe) itemId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("item_id", ObjectIdPipe) itemId: Types.ObjectId,
     ) {
         return this.menuService.softDeleteItem(restaurantId, itemId);
     }

@@ -12,11 +12,11 @@ import {
     ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { ROLE } from "src/common/constants/role.constant";
-import { CurrentUser, Roles } from "src/common/decorators";
+import { CurrentUser, Roles } from 'src/common/decorators';
 import { SlugValidationPipe } from "src/common/pipes/slug.pipe";
 import { swWrap } from "src/common/swagger/api-response.util";
 import { PosService } from "./pos.service";
-import { AccessTokenPayload } from "src/modules/auth/auth.service";
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 
 const BUSINESS_ROLE_ENUM = ["owner", "admin", "staff"];
 
@@ -42,7 +42,7 @@ const POS_INIT_DATA_SCHEMA = {
                 {
                     type: "object",
                     properties: {
-                        _id: { type: "string", example: "6650aa42b12c3d4e5f678911" },
+                        id: { type: "string", example: "6650aa42b12c3d4e5f678911" },
                         employee_code: { type: "string", example: "EMP001" },
                         full_name: { type: "string", example: "Nguyen Van B" },
                         phone: { type: "string", nullable: true, example: "0901234567" },
@@ -71,7 +71,7 @@ const POS_INIT_DATA_SCHEMA = {
         restaurant: {
             type: "object",
             properties: {
-                _id: { type: "string", example: "664f1a2b3c4d5e6f7a8b9001" },
+                id: { type: "string", example: "664f1a2b3c4d5e6f7a8b9001" },
                 name: { type: "string", example: "Bep Nha Viet" },
                 logo_url: { type: "string", nullable: true, example: "https://cdn.example.com/logos/restaurant.png" },
                 slug: { type: "string", example: "bep-nha-viet" },

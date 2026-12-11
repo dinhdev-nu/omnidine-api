@@ -1,5 +1,6 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 @Schema({ _id: false })
 export class MenuItemImage {
@@ -20,18 +21,11 @@ export class MenuItemImage {
 
 export const MenuItemImageSchema = SchemaFactory.createForClass(MenuItemImage);
 
-export type MenuItemDocument = MenuItem & Document;
+export type MenuItemDocument = HydratedDocument<MenuItem>;
 
 @Schema({
   collection: 'menu_items',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-      delete ret.__v;
-      return ret;
-    },
-  },
 })
 export class MenuItem {
   @Prop({
@@ -105,6 +99,8 @@ export class MenuItem {
     default: null,
   })
   deleted_at: Date | null;
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const MenuItemSchema = SchemaFactory.createForClass(MenuItem);
@@ -112,3 +108,4 @@ MenuItemSchema.index({ restaurant_id: 1, category_id: 1, sort_order: 1 });
 MenuItemSchema.index({ restaurant_id: 1, is_available: 1, deleted_at: 1 });
 MenuItemSchema.index({ restaurant_id: 1, is_featured: 1, deleted_at: 1 });
 MenuItemSchema.index({ name: 'text', description: 'text' });
+export type MenuItemReadModel = MongoReadModel<MenuItem>;

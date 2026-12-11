@@ -1,3 +1,5 @@
+import { Public } from 'src/infrastructure/http/decorators/public.decorator';
+import { ThrottleCustom } from 'src/infrastructure/throttling/throttle-custom.decorator';
 import {
   Body,
   Controller,
@@ -30,15 +32,8 @@ import {
 import { Types } from 'mongoose';
 import { IActor, OrderService } from './order.service';
 import { ROLE } from 'src/common/constants/role.constant';
-import {
-  CurrentUser,
-  Public,
-  RequirePermission,
-  RequireRestaurant,
-  Roles,
-  ThrottleCustom,
-} from 'src/common/decorators';
-import { ParseObjectIdPipe } from 'src/common/pipes/parse-id.pipe';
+import { CurrentUser, RequirePermission, RequireRestaurant, Roles } from 'src/common/decorators';
+import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { StaffPermissionKey } from '../restaurant/staff/schemas/staff.schema';
 import {
   ActiveOrderByTableResponseDto,
@@ -118,7 +113,7 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Post('orders')
   async createPosOrder(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
     @Body() payload: CreatePosOrderDto,
     @CurrentActor() actor: IActor,                           
   ) {
@@ -158,7 +153,7 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Get('orders')
   async listOrders(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
     @Query() query: ListOrdersQueryDto,
   ) {
     return this.orderService.listOrders(restaurantId, query);
@@ -191,8 +186,8 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Get('orders/:order_id')
   async getOrderDetail(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
   ) {
     return this.orderService.getOrderDetail(restaurantId, orderId);
   }
@@ -227,8 +222,8 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Post('orders/:order_id/items')
   async addOrderItems(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
     @Body() payload: AddOrderItemsDto,
   ) {
     return this.orderService.addOrderItems(restaurantId, orderId, payload);
@@ -270,9 +265,9 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Patch('orders/:order_id/items/:item_id')
   async updateOrderItem(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
-    @Param('item_id', ParseObjectIdPipe) itemId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
+    @Param('item_id', ObjectIdPipe) itemId: Types.ObjectId,
     @Body() payload: UpdateOrderItemDto,
   ) {
     return this.orderService.updateOrderItem(
@@ -319,9 +314,9 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Delete('orders/:order_id/items/:item_id')
   async cancelOrderItem(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
-    @Param('item_id', ParseObjectIdPipe) itemId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
+    @Param('item_id', ObjectIdPipe) itemId: Types.ObjectId,
     @Body() payload: CancelOrderItemDto,
     @CurrentActor() actor: IActor,
   ) {
@@ -368,8 +363,8 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Patch('orders/:order_id/status')
   async updateOrderStatus(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
     @Body() payload: UpdateOrderStatusDto,
   ) {
     return this.orderService.updateOrderStatus(restaurantId, orderId, payload);
@@ -411,9 +406,9 @@ export class OrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Patch('orders/:order_id/items/:item_id/status')
   async updateOrderItemStatus(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
-    @Param('item_id', ParseObjectIdPipe) itemId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
+    @Param('item_id', ObjectIdPipe) itemId: Types.ObjectId,
     @Body() payload: UpdateOrderItemStatusDto,
     @CurrentActor() actor: IActor,
   ) {
@@ -457,8 +452,8 @@ export class OrderController {
   @Patch('orders/:order_id/discount')
   @RequirePermission(StaffPermissionKey.CAN_DISCOUNT)
   async updateOrderDiscount(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
     @Body() payload: UpdateOrderDiscountDto,
     @CurrentActor() actor: IActor,
   ) {
@@ -501,8 +496,8 @@ export class OrderController {
   @Patch('orders/:order_id/cancel')
   @RequirePermission(StaffPermissionKey.CAN_CANCEL_ORDER)
   async cancelOrder(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('order_id', ParseObjectIdPipe) orderId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('order_id', ObjectIdPipe) orderId: Types.ObjectId,
     @Body() payload: CancelOrderDto,
     @CurrentActor() actor: IActor
   ) {
@@ -553,8 +548,8 @@ export class TableOrderController {
   @ApiInternalServerErrorResponse({ description: 'Internal server error.' })
   @Get(':table_id/active-order')
   async getActiveOrderByTable(
-    @Param('id', ParseObjectIdPipe) restaurantId: Types.ObjectId,
-    @Param('table_id', ParseObjectIdPipe) tableId: Types.ObjectId,
+    @Param('id', ObjectIdPipe) restaurantId: Types.ObjectId,
+    @Param('table_id', ObjectIdPipe) tableId: Types.ObjectId,
   ) {
     return this.orderService.getActiveOrderByTable(restaurantId, tableId);
   }
@@ -588,8 +583,11 @@ export class PublicOrderController {
   @UseInterceptors(OptionalPublicUserInterceptor)
   async createPublicOrder(
     @Body() payload: CreatePublicOrderDto,
-    @CurrentUser('sub') userId?: Types.ObjectId | null,
+    @CurrentUser('sub') userId?: string | null,
   ) {
-    return this.orderService.createPublicOrder(payload, userId);
+    return this.orderService.createPublicOrder(
+      payload,
+      userId ? new Types.ObjectId(userId) : null,
+    );
   }
 }

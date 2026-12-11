@@ -1,70 +1,65 @@
-import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { AuthModule } from './modules/auth/auth.module';
+import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
-import { ValidationPipeConfig } from './common/configs/validation.config';
-import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
-import { LoggerModule } from './logger/logger.module';
-import { RedisModule } from './databases/redis/redis.module';
-import { MongoModule } from './databases/mongo/mongo.module';
-import { RestaurantModule } from './modules/restaurant/restaurant.module';
+import { AppConfigModule } from './config/config.module';
+import { HealthModule } from './infrastructure/health/health.module';
+import { ApiExceptionFilter } from './infrastructure/http/filters/api-exception.filter';
+import { HttpLoggingInterceptor } from './infrastructure/http/interceptors/http-logging.interceptor';
+import { RequestTimeoutInterceptor } from './infrastructure/http/interceptors/request-timeout.interceptor';
+import { ResponseEnvelopeInterceptor } from './infrastructure/http/interceptors/response-envelope.interceptor';
+import { CorrelationIdMiddleware } from './infrastructure/http/middleware/correlation-id.middleware';
+import { createValidationPipe } from './infrastructure/http/pipes/strict-validation.pipe';
+import { LoggingModule } from './infrastructure/logging/logging.module';
+import { MongoModule } from './infrastructure/mongo/mongo.module';
+import { QueueModule } from './infrastructure/queue/queue.module';
+import { RedisModule } from './infrastructure/redis/redis.module';
+import { IpThrottleGuard } from './infrastructure/throttling/ip-throttle.guard';
+import { ThrottlingModule } from './infrastructure/throttling/throttling.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { OrderModule } from './modules/order/order.module';
 import { PaymentModule } from './modules/payment/payment.module';
-import { SseModule } from './shared/realtime/sse.module';
-import { AppConfigModule } from './config/config.module';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { AllExceptionFilter } from './common/filters/all-exception.filter';
-import { TimeoutInterceptor } from './common/interceptors/timeout.interceptor';
-import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor';
-import { CorrelationIdMiddleware } from './common/middlewares/correlation-id.middleware';
-import { LoggerMiddleware } from './common/middlewares/logger.middleware';
-import { SharedThrottlerModule } from './shared/throttler/throttler.module';
-import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
-import { QueueModule } from './queue/queue.module';
-import { HealthModule } from './health/health.module';
+import { RestaurantModule } from './modules/restaurant/restaurant.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
-import { SystemRoleGuard } from './common/guards/system-role.guard';
-import { RestaurantAuthGuard } from './common/guards/restaurant-auth.guard';
 import { PermissionGuard } from './common/guards/permission.guard';
+import { RestaurantAuthGuard } from './common/guards/restaurant-auth.guard';
+import { SystemRoleGuard } from './common/guards/system-role.guard';
 
 @Module({
-  controllers: [],
-  providers: [
-    { provide: APP_GUARD, useClass: AppThrottlerGuard },
-    { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_GUARD, useClass: SystemRoleGuard },
-    { provide: APP_GUARD, useClass: RestaurantAuthGuard },
-    { provide: APP_GUARD, useClass: PermissionGuard },
-    { provide: APP_PIPE, useClass: ValidationPipeConfig },
-    { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
-    { provide: APP_INTERCEPTOR, useClass: TimeoutInterceptor },
-    { provide: APP_INTERCEPTOR, useClass: TransformResponseInterceptor },
-    { provide: APP_FILTER, useClass: AllExceptionFilter }, // LIFO,
-    { provide: APP_FILTER, useClass: HttpExceptionFilter }, // LIFO
-  ],
   imports: [
     AppConfigModule,
-
-    SharedThrottlerModule,
-    QueueModule,
-
-    HealthModule,
-    SseModule,
-    AuthModule,
-    PaymentModule,
-    OrderModule,
-    RestaurantModule,
-
-    LoggerModule,
-
-    RedisModule,
+    // Keep logging before I/O globals so its shutdown completion hook runs after theirs.
+    LoggingModule,
     MongoModule,
+    RedisModule,
+    QueueModule,
+    ThrottlingModule,
+    HealthModule,
+    AuthModule,
+    RestaurantModule,
+    OrderModule,
+    PaymentModule,
     UploadModule,
   ],
+  providers: [
+    CorrelationIdMiddleware,
+    ApiExceptionFilter,
+    HttpLoggingInterceptor,
+    RequestTimeoutInterceptor,
+    ResponseEnvelopeInterceptor,
+    JwtAuthGuard,
+    SystemRoleGuard,
+    RestaurantAuthGuard,
+    PermissionGuard,
+    { provide: APP_GUARD, useExisting: IpThrottleGuard },
+    { provide: APP_GUARD, useExisting: JwtAuthGuard },
+    { provide: APP_GUARD, useExisting: SystemRoleGuard },
+    { provide: APP_GUARD, useExisting: RestaurantAuthGuard },
+    { provide: APP_GUARD, useExisting: PermissionGuard },
+    { provide: APP_PIPE, useFactory: createValidationPipe },
+    { provide: APP_INTERCEPTOR, useExisting: HttpLoggingInterceptor },
+    { provide: APP_INTERCEPTOR, useExisting: RequestTimeoutInterceptor },
+    { provide: APP_INTERCEPTOR, useExisting: ResponseEnvelopeInterceptor },
+    { provide: APP_FILTER, useExisting: ApiExceptionFilter },
+  ],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    // Apply middlewares globally
-    consumer.apply(CorrelationIdMiddleware, LoggerMiddleware).forRoutes('*');
-  }
-}
+export class AppModule {}

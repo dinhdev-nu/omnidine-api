@@ -1,7 +1,7 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import {
     CallHandler,
     ExecutionContext,
-    Inject,
     Injectable,
     NestInterceptor,
 } from "@nestjs/common";
@@ -9,13 +9,9 @@ import { JwtService } from "@nestjs/jwt";
 import { Request } from "express";
 import { Types } from "mongoose";
 import { Observable } from "rxjs";
-import Redis from "ioredis";
-import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import { AppConfigService } from "src/config/config.service";
-import {
-    AccessTokenPayload,
-    JWT_BLACKLIST_PREFIX,
-} from "src/modules/auth/auth.service";
+import { JWT_BLACKLIST_PREFIX } from "src/modules/auth/auth.service";
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import { USER_PAYLOAD } from "src/common/guards/jwt-auth.guard";
 
 @Injectable()
@@ -24,8 +20,7 @@ export class OptionalPublicUserInterceptor implements NestInterceptor {
         private readonly jwt: JwtService,
         private readonly config: AppConfigService,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-        private readonly redis: Redis,
+        private readonly redisConnection: RedisService,
     ) {}
 
     async intercept(
@@ -57,7 +52,7 @@ export class OptionalPublicUserInterceptor implements NestInterceptor {
             }
 
             if (payload?.jti) {
-                const isBlacklisted = await this.redis.get(
+                const isBlacklisted = await this.redisConnection.client.get(
                     `${JWT_BLACKLIST_PREFIX}${payload.jti}`,
                 );
                 if (isBlacklisted) return null;

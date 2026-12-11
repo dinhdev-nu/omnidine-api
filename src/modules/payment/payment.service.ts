@@ -1,7 +1,21 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
+import {
+  toCreatePaymentResponse,
+  toPaymentListItem,
+  toPaymentDetailItem,
+} from './mappers/payment-response.mapper';
+import { toJsonValue } from 'src/common/utils/json.util';
+import type {
+  CreatePaymentResponse,
+  RefundPaymentResponse,
+  PaymentListResponse,
+  PaymentDetailResponse,
+  OrderPaymentSummary,
+} from './types/payment-response.types';
+import type { CachedPaymentDetail, CachedPaymentList, CachedPendingPayment } from './types/payment-cache.types';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
-import Redis from 'ioredis';
 import { ERROR_CODE } from 'src/common/constants/error-code.constant';
 import { INJECTION_TOKEN } from 'src/common/constants/injection-token.constant';
 import {
@@ -29,14 +43,14 @@ import {
 	PAYMENT_NUMBER_PREFIX,
 	PAYMENT_NUMBER_SEQ_PADDING,
 	Payment,
-	PaymentDocument,
+	PaymentReadModel,
 	PaymentMethod,
 	PaymentStatus,
 	REFUNDABLE_PAYMENT_STATUSES,
 	REFERENCE_NUMBER_REQUIRED_METHODS,
 } from './schemas/payment.schema';
 import {
-	OrderDocument,
+	OrderReadModel,
 	OrderPaymentStatus,
 	OrderStatus,
 } from '../order/schemas/order.schema';
@@ -95,8 +109,7 @@ export class PaymentService {
 		@InjectConnection()
 		private readonly connection: Connection,
 
-		@Inject(INJECTION_TOKEN.REDIS_CLIENT)
-		private readonly redis: Redis,
+		private readonly redisConnection: RedisService,
 	) {}
 
 	async paymentByCash(
@@ -104,7 +117,7 @@ export class PaymentService {
 		restaurantId: Types.ObjectId | string,
 		orderId: Types.ObjectId | string,
 		actorId?: string | null,
-	): Promise<Record<string, unknown>> {
+	): Promise<CreatePaymentResponse> {
 		const method = dto.method;
 		if (method !== PaymentMethod.CASH) {
 			throw new BadRequestException(
@@ -138,7 +151,7 @@ export class PaymentService {
 		restaurantId: Types.ObjectId | string,
 		orderId: Types.ObjectId | string,
 		actorId?: string | null,
-	): Promise<Record<string, unknown>> {
+	): Promise<CreatePaymentResponse> {
 		const method = dto.method;
 		if (method === PaymentMethod.CASH) {
 			throw new BadRequestException(
@@ -180,7 +193,7 @@ export class PaymentService {
 		orderId: string,
 		paymentId: string,
 		dto: RefundPaymentDto
-	): Promise<Record<string, unknown>> {
+	): Promise<RefundPaymentResponse> {
 		const resObjecId = ObjectIdUtil.toObjectId(resId, 'restaurantId');
 		const orderObjectId = ObjectIdUtil.toObjectId(orderId, 'orderId');
 		const paymentObjectId = ObjectIdUtil.toObjectId(paymentId, 'paymentId');
@@ -198,7 +211,7 @@ export class PaymentService {
 
 		let transactionResult:
 			| {
-					updatedPayment: PaymentDocument;
+					updatedPayment: PaymentReadModel;
 					nextOrderStatus: OrderStatus;
 					nextOrderPaymentStatus: OrderPaymentStatus;
 			  }
@@ -351,20 +364,20 @@ export class PaymentService {
 		);
 		await this.cachePaymentDetail(updatedPayment);
 
-		return {
+		return toJsonValue({
 			payment_id: paymentObjectId.toString(),
 			refunded_amount: updatedPayment.refunded_amount,
 			payment_status: updatedPayment.status,
 			refunded_at: updatedPayment.refunded_at,
 			order_payment_status: nextOrderPaymentStatus,
 			order_status: nextOrderStatus,
-		};
+		});
 	}
 
 	async listPayments(
 		restaurantId: Types.ObjectId | string,
 		orderId: Types.ObjectId | string,
-	): Promise<Record<string, unknown>> {
+	): Promise<PaymentListResponse> {
 		const restaurantObjectId = ObjectIdUtil.toObjectId(restaurantId, 'restaurantId');
 		const orderObjectId = ObjectIdUtil.toObjectId(orderId, 'orderId');
 
@@ -388,9 +401,9 @@ export class PaymentService {
 			restaurantObjectId,
 			orderObjectId,
 		);
-		const cached = await this.redis.get(cacheKey);
+		const cached = await this.redisConnection.client.get(cacheKey);
 		if (cached) {
-			return JSON.parse(cached) as Record<string, unknown>;
+			return JSON.parse(cached) as CachedPaymentList;
 		}
 
 		const [payments, settlement] = await Promise.all([
@@ -398,12 +411,12 @@ export class PaymentService {
 			this.paymentRepository.aggregateSettlementByOrder(orderObjectId),
 		]);
 
-		const response = {
-			payments: payments.map((payment) => this.toPaymentListItem(payment)),
+		const response: PaymentListResponse = {
+			payments: payments.map((payment) => toPaymentListItem(payment)),
 			summary: this.buildOrderPaymentSummary(order, settlement),
 		};
 
-		await this.redis.set(cacheKey, JSON.stringify(response), 'EX', 120);
+		await this.redisConnection.client.set(cacheKey, JSON.stringify(response), 'EX', 120);
 
 		return response;
 	}
@@ -413,7 +426,7 @@ export class PaymentService {
 		orderId: Types.ObjectId | string,
 		paymentId: Types.ObjectId | string,
 		includeGatewayResponse = false,
-	): Promise<Record<string, unknown>> {
+	): Promise<PaymentDetailResponse> {
 		const restaurantObjectId = ObjectIdUtil.toObjectId(restaurantId, 'restaurantId');
 		const orderObjectId = ObjectIdUtil.toObjectId(orderId, 'orderId');
 		const paymentObjectId = ObjectIdUtil.toObjectId(paymentId, 'paymentId');
@@ -441,15 +454,15 @@ export class PaymentService {
 		);
 
 		if (!includeGatewayResponse) {
-			const cached = await this.redis.get(cacheKey);
+			const cached = await this.redisConnection.client.get(cacheKey);
 			if (cached) {
-				return JSON.parse(cached) as Record<string, unknown>;
+				return JSON.parse(cached) as CachedPaymentDetail;
 			}
 		}
 
-		const response = this.toPaymentDetailItem(payment, includeGatewayResponse);
+		const response = toPaymentDetailItem(payment, includeGatewayResponse);
 		if (!includeGatewayResponse) {
-			await this.redis.set(cacheKey, JSON.stringify(response), 'EX', 300);
+			await this.redisConnection.client.set(cacheKey, JSON.stringify(response), 'EX', 300);
 		}
 
 		return response;
@@ -457,7 +470,7 @@ export class PaymentService {
 
 	private async createPaymentInternal(
 		input: ICreatePaymentInput,
-	): Promise<Record<string, unknown>> {
+	): Promise<CreatePaymentResponse> {
 		await this.checkCreateRateLimit(input.orderId);
 
 		const existing = await this.paymentRepository.findByRestaurantAndIdempotencyKey(
@@ -470,7 +483,7 @@ export class PaymentService {
 		}
 
 		let transactionResult:{
-			createdPayment: PaymentDocument;
+			createdPayment: PaymentReadModel;
 			orderPaymentStatus: OrderPaymentStatus | null;
 		} | null = null;
 
@@ -673,7 +686,7 @@ export class PaymentService {
 			input.orderId,
 			ObjectIdUtil.toObjectId(
 				this.readEntityId(
-					createdPayment as unknown as Record<string, unknown>,
+					createdPayment,
 				),
 				'payment_id',
 			),
@@ -686,10 +699,10 @@ export class PaymentService {
 			await this.cachePendingPayment(createdPayment, input.paymentUrl, input.qrCodeUrl);
 		}
 
-		return this.toCreatePaymentResponse(createdPayment, orderPaymentStatus, false);
+		return toCreatePaymentResponse(createdPayment, orderPaymentStatus, false);
 	}
 
-	private assertOrderCanCreatePayment(order: OrderDocument): void {
+	private assertOrderCanCreatePayment(order: OrderReadModel): void {
 		if (!PAYMENT_CREATE_ALLOWED_ORDER_STATUSES.has(order.status)) {
 			throw new ConflictException(
 				ERROR_CODE.CONFLICT_ERROR,
@@ -768,10 +781,10 @@ export class PaymentService {
 	}
 
 	private async resolveIdempotentResult(
-		payment: PaymentDocument,
+		payment: PaymentReadModel,
 		restaurantId: Types.ObjectId,
 		requestedOrderId: Types.ObjectId,
-	): Promise<Record<string, unknown>> {
+	): Promise<CreatePaymentResponse> {
 		if (!ObjectIdUtil.isSameObjectId(payment.order_id, requestedOrderId)) {
 			throw new ConflictException(
 				ERROR_CODE.CONFLICT_ERROR,
@@ -791,48 +804,20 @@ export class PaymentService {
 			requestedOrderId,
 		);
 
-		return this.toCreatePaymentResponse(
+		return toCreatePaymentResponse(
 			payment,
 			(order?.payment_status ?? OrderPaymentStatus.UNPAID) as OrderPaymentStatus,
 			true,
 		);
 	}
 
-	private toCreatePaymentResponse(
-		payment: PaymentDocument,
-		orderPaymentStatus?: OrderPaymentStatus | null,
-		idempotent = false,
-		paymentUrl?: string | null,
-		qrCodeUrl?: string | null,
-	): Record<string, unknown> {
-		return {
-			id: this.readEntityId(payment as any),
-			payment_number: payment.payment_number,
-			order_id: this.readValueAsString((payment as any).order_id),
-			amount: payment.amount,
-			cash_tendered: (payment as any).cash_tendered ?? null,
-			change_amount: payment.change_amount,
-			method: payment.method,
-			status: payment.status,
-			reference_number: payment.reference_number,
-			processed_by: this.readValueAsString((payment as any).processed_by),
-			processed_at: payment.processed_at,
-			expires_at: (payment as any).expires_at ?? null,
-			payment_url: paymentUrl ?? null,
-			qr_code_url: qrCodeUrl ?? null,
-			order_payment_status: orderPaymentStatus ?? null,
-			created_at: (payment as any).created_at,
-			idempotent,
-		};
-	}
-
 	private async generatePaymentNumber(restaurantId: Types.ObjectId): Promise<string> {
 		const dateKey = TimeUtil.getCurrentHcmDateKey();
 		const seqKey = `${PAYMENT_SEQUENCE_PREFIX}${restaurantId.toString()}:${dateKey}`;
-		const sequence = await this.redis.incr(seqKey);
+		const sequence = await this.redisConnection.client.incr(seqKey);
 
 		if (sequence === 1) {
-			await this.redis.expire(seqKey, PAYMENT_SEQUENCE_TTL_SECONDS);
+			await this.redisConnection.client.expire(seqKey, PAYMENT_SEQUENCE_TTL_SECONDS);
 		}
 
 		const width = sequence > 9999 ? 5 : PAYMENT_NUMBER_SEQ_PADDING;
@@ -863,9 +848,9 @@ export class PaymentService {
 		ttlSeconds: number,
 		message: string,
 	): Promise<void> {
-		const count = await this.redis.incr(key);
+		const count = await this.redisConnection.client.incr(key);
 		if (count === 1) {
-			await this.redis.expire(key, ttlSeconds);
+			await this.redisConnection.client.expire(key, ttlSeconds);
 		}
 
 		if (count > max) {
@@ -878,7 +863,7 @@ export class PaymentService {
 		orderId: Types.ObjectId,
 		paymentId: Types.ObjectId,
 		setPendingCache: boolean,
-		payment?: PaymentDocument,
+		payment?: PaymentReadModel,
 	): Promise<void> {
 		const keys = [
 			this.paymentListCacheKey(restaurantId, orderId),
@@ -890,50 +875,50 @@ export class PaymentService {
 			`${CACHE_PENDING_PAYMENT_PREFIX}${paymentId.toString()}`,
 		];
 
-		await this.redis.del(...keys);
+		await this.redisConnection.client.del(...keys);
 
 		if (setPendingCache && payment) {
 			await this.cachePendingPayment(payment);
 		}
 	}
 
-	private async cachePaymentDetail(payment: PaymentDocument): Promise<void> {
+	private async cachePaymentDetail(payment: PaymentReadModel): Promise<void> {
 		const paymentId = this.readEntityId(
-			payment as unknown as Record<string, unknown>,
+			payment,
 		);
-		await this.redis.set(
+		await this.redisConnection.client.set(
 			this.paymentDetailCacheKey(
 				payment.restaurant_id,
 				payment.order_id,
 				paymentId,
 			),
-			JSON.stringify(this.toPaymentDetailItem(payment, false)),
+			JSON.stringify(toPaymentDetailItem(payment, false)),
 			'EX',
 			300,
 		);
 	}
 
 	private async cachePendingPayment(
-		payment: PaymentDocument,
+		payment: PaymentReadModel,
 		paymentUrl: string | null = null,
 		qrCodeUrl: string | null = null,
 	): Promise<void> {
 		const paymentId = this.readEntityId(
-			payment as unknown as Record<string, unknown>,
+			payment,
 		);
-		await this.redis.set(
+		await this.redisConnection.client.set(
 			this.pendingPaymentCacheKey(
 				payment.restaurant_id,
 				payment.order_id,
 				paymentId,
 			),
-			JSON.stringify({
+			JSON.stringify(toJsonValue({
 				amount: payment.amount,
 				payment_number: payment.payment_number,
 				expires_at: payment.expires_at ?? null,
 				payment_url: paymentUrl,
 				qr_code_url: qrCodeUrl,
-			}),
+			}) satisfies CachedPendingPayment),
 			'EX',
 			PAYMENT_PENDING_TTL_SECONDS,
 		);
@@ -963,9 +948,9 @@ export class PaymentService {
 	}
 
 	private buildOrderPaymentSummary(
-		order: OrderDocument,
+		order: OrderReadModel,
 		settlement: IPaymentSettlementSummary,
-	): Record<string, unknown> {
+	): OrderPaymentSummary {
 		return {
 			net_paid: settlement.net_paid,
 			total_refunded: settlement.total_refunded,
@@ -981,43 +966,13 @@ export class PaymentService {
 		};
 	}
 
-	private toPaymentListItem(payment: PaymentDocument): Record<string, unknown> {
-		return {
-			id: this.readEntityId(payment as any),
-			payment_number: payment.payment_number,
-			amount: payment.amount,
-			method: payment.method,
-			status: payment.status,
-			reference_number: payment.reference_number,
-			cash_tendered: (payment as any).cash_tendered ?? null,
-			change_amount: payment.change_amount,
-			refunded_amount: payment.refunded_amount,
-			processed_by: this.readValueAsString((payment as any).processed_by),
-			processed_at: payment.processed_at,
-			expires_at: (payment as any).expires_at ?? null,
-			created_at: (payment as any).created_at,
-		};
-	}
-
-	private toPaymentDetailItem(
-		payment: PaymentDocument,
-		includeGatewayResponse = false,
-	): Record<string, unknown> {
-		return {
-			...this.toPaymentListItem(payment),
-			refund_reason: payment.refund_reason,
-			refunded_at: payment.refunded_at,
-			gateway_response: includeGatewayResponse ? payment.gateway_response : null,
-		};
-	}
-
-	private readEntityId(entity: Record<string, unknown>): string {
-		const id = entity.id as string | undefined;
+	private readEntityId(entity: { id?: string; _id?: Types.ObjectId | string }): string {
+		const id = entity.id;
 		if (id) {
 			return String(id);
 		}
 
-		const _id = entity._id as Types.ObjectId | string | undefined;
+		const _id = entity._id;
 		if (_id) {
 			return String(_id);
 		}
@@ -1025,10 +980,4 @@ export class PaymentService {
 		return '';
 	}
 
-	private readValueAsString(value: unknown): string | null {
-		if (value === null || value === undefined) {
-			return null;
-		}
-		return String(value);
-	}
 }

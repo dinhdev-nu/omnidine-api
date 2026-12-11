@@ -4,7 +4,7 @@ import { FilterQuery, Model, Types, UpdateQuery } from "mongoose";
 import { BaseRepository, IBaseRepository } from "src/common/repositories/base.repository";
 import {
     MenuItem,
-    MenuItemDocument,
+    MenuItemReadModel,
     MenuItemImage,
 } from "../schemas/menu-item.schema";
 
@@ -17,6 +17,8 @@ const ACTIVE_ORDER_ITEM_STATUSES = [
     "progress",
 ];
 
+export type AvailableMenuItem = Pick<MenuItemReadModel, '_id' | 'name' | 'base_price'>;
+
 export interface IMenuItemQueryFilters {
     category_id?: Types.ObjectId;
     is_available?: boolean;
@@ -26,7 +28,7 @@ export interface IMenuItemQueryFilters {
 }
 
 export interface IMenuItemListResult {
-    data: MenuItemDocument[];
+    data: MenuItemReadModel[];
     total: number;
 }
 
@@ -37,12 +39,17 @@ export interface IUpdateMenuItemPayload {
     category_id?: Types.ObjectId | null;
 }
 
+export type PublicMenuSearchItem = Pick<MenuItemReadModel, '_id' | 'name' | 'description' | 'base_price' | 'is_featured' | 'images'> & {
+    category: { _id: Types.ObjectId; name: string };
+    score: number;
+};
+
 export interface IPublicMenuItemSearchResult {
-    data: Array<Record<string, unknown>>;
+    data: PublicMenuSearchItem[];
     total: number;
 }
 
-export interface IMenuItemRepository extends IBaseRepository<MenuItemDocument> {
+export interface IMenuItemRepository extends IBaseRepository<MenuItem> {
     countByCategory(
         restaurantId: Types.ObjectId,
         categoryId: Types.ObjectId,
@@ -61,7 +68,7 @@ export interface IMenuItemRepository extends IBaseRepository<MenuItemDocument> {
     findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
-    ): Promise<MenuItemDocument | null>;
+    ): Promise<MenuItemReadModel | null>;
     getMaxSortOrderByCategory(
         restaurantId: Types.ObjectId,
         categoryId: Types.ObjectId,
@@ -70,27 +77,27 @@ export interface IMenuItemRepository extends IBaseRepository<MenuItemDocument> {
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         data: IUpdateMenuItemPayload,
-    ): Promise<MenuItemDocument | null>;
+    ): Promise<MenuItemReadModel | null>;
     toggleAvailability(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         isAvailable: boolean,
-    ): Promise<MenuItemDocument | null>;
+    ): Promise<MenuItemReadModel | null>;
     toggleFeatured(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         isFeatured: boolean,
-    ): Promise<MenuItemDocument | null>;
+    ): Promise<MenuItemReadModel | null>;
     appendImage(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         image: MenuItemImage,
-    ): Promise<MenuItemDocument | null>;
+    ): Promise<MenuItemReadModel | null>;
     removeImageAt(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         index: number,
-    ): Promise<MenuItemDocument | null>;
+    ): Promise<MenuItemReadModel | null>;
     bulkReorderByCategory(
         restaurantId: Types.ObjectId,
         categoryId: Types.ObjectId,
@@ -99,15 +106,15 @@ export interface IMenuItemRepository extends IBaseRepository<MenuItemDocument> {
     softDeleteInRestaurant(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
-    ): Promise<MenuItemDocument | null>;
+    ): Promise<MenuItemReadModel | null>;
     listPublicAvailableByRestaurant(
         restaurantId: Types.ObjectId,
         categoryIds: Types.ObjectId[],
-    ): Promise<MenuItemDocument[]>;
+    ): Promise<MenuItemReadModel[]>;
     getAvailableItemsByUniqueIdsInRestaurant(
         restaurantId: Types.ObjectId,
         itemIds: Types.ObjectId[],
-    ): Promise<MenuItemDocument[]>;
+    ): Promise<AvailableMenuItem[]>;
     searchPublicAvailableByRestaurant(
         restaurantId: Types.ObjectId,
         query: string,
@@ -118,24 +125,24 @@ export interface IMenuItemRepository extends IBaseRepository<MenuItemDocument> {
 
 @Injectable()
 export class MenuItemRepository
-    extends BaseRepository<MenuItemDocument>
+    extends BaseRepository<MenuItem>
     implements IMenuItemRepository
 {
     constructor(
         @InjectModel(MenuItem.name)
-        private readonly menuItemModel: Model<MenuItemDocument>,
+        private readonly menuItemModel: Model<MenuItem>,
     ) {
         super(menuItemModel);
     }
 
-    private baseQuery(restaurantId: Types.ObjectId): FilterQuery<MenuItemDocument> {
+    private baseQuery(restaurantId: Types.ObjectId): FilterQuery<MenuItem> {
         return {
             restaurant_id: restaurantId,
             deleted_at: null,
         };
     }
 
-    async getAvailableItemsByUniqueIdsInRestaurant(restaurantId: Types.ObjectId, itemIds: Types.ObjectId[]): Promise<MenuItemDocument[]> {
+    async getAvailableItemsByUniqueIdsInRestaurant(restaurantId: Types.ObjectId, itemIds: Types.ObjectId[]): Promise<AvailableMenuItem[]> {
         if (!itemIds.length) return [];
         return this.menuItemModel.find({
             restaurant_id: restaurantId,
@@ -144,7 +151,7 @@ export class MenuItemRepository
             is_available: true,
         })
         .select({ _id: 1, name: 1, base_price: 1 })
-        .lean().exec() as Promise<MenuItemDocument[]>;
+        .lean<AvailableMenuItem[]>().exec();
     }
 
     async countByCategory(
@@ -161,7 +168,7 @@ export class MenuItemRepository
     async countByCategoryMap(
         restaurantId: Types.ObjectId,
     ): Promise<Record<string, number>> {
-        const rows = await this.menuItemModel.aggregate([
+        const rows = await this.menuItemModel.aggregate<{ _id: Types.ObjectId | null; total: number }>([
             {
                 $match: {
                     restaurant_id: restaurantId,
@@ -176,7 +183,7 @@ export class MenuItemRepository
             },
         ]).exec();
 
-        return rows.reduce((acc: Record<string, number>, row: any) => {
+        return rows.reduce((acc: Record<string, number>, row) => {
             if (row?._id) {
                 acc[row._id.toString()] = Number(row.total ?? 0);
             }
@@ -192,7 +199,7 @@ export class MenuItemRepository
         const limit = Math.max(filters.limit ?? 50, 1);
         const skip = (page - 1) * limit;
 
-        const query: FilterQuery<MenuItemDocument> = this.baseQuery(restaurantId);
+        const query: FilterQuery<MenuItem> = this.baseQuery(restaurantId);
 
         if (filters.category_id) query.category_id = filters.category_id;
         if (filters.is_available !== undefined) query.is_available = filters.is_available;
@@ -210,7 +217,7 @@ export class MenuItemRepository
         ]);
 
         return {
-            data: data as MenuItemDocument[],
+            data: data,
             total,
         };
     }
@@ -227,24 +234,24 @@ export class MenuItemRepository
             })
             .select("_id")
             .sort({ sort_order: 1, created_at: 1 })
-            .lean()
+            .lean<Pick<MenuItemReadModel, '_id'>[]>()
             .exec();
 
-        return docs.map((doc: any) => doc._id as Types.ObjectId);
+        return docs.map((doc) => doc._id);
     }
 
     async findByIdInRestaurant(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
-    ): Promise<MenuItemDocument | null> {
+    ): Promise<MenuItemReadModel | null> {
         return this.menuItemModel
             .findOne({
                 _id: itemId,
                 restaurant_id: restaurantId,
                 deleted_at: null,
             })
-            .lean()
-            .exec() as Promise<MenuItemDocument | null>;
+            .lean<MenuItemReadModel | null>()
+            .exec();
     }
 
     async getMaxSortOrderByCategory(
@@ -259,8 +266,7 @@ export class MenuItemRepository
             })
             .select("sort_order")
             .sort({ sort_order: -1 })
-            .lean()
-            .exec() as { sort_order?: number } | null;
+            .lean<Pick<MenuItemReadModel, 'sort_order'> | null>().exec();
 
         return doc?.sort_order ?? -1;
     }
@@ -269,8 +275,8 @@ export class MenuItemRepository
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         data: IUpdateMenuItemPayload,
-    ): Promise<MenuItemDocument | null> {
-        const updateData: UpdateQuery<MenuItemDocument> = {...data};
+    ): Promise<MenuItemReadModel | null> {
+        const updateData: UpdateQuery<MenuItem> = {...data};
         return this.menuItemModel
             .findOneAndUpdate(
                 {
@@ -285,15 +291,15 @@ export class MenuItemRepository
                     new: true,
                 },
             )
-            .lean()
-            .exec() as Promise<MenuItemDocument | null>;
+            .lean<MenuItemReadModel | null>()
+            .exec();
     }
 
     async toggleAvailability(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         isAvailable: boolean,
-    ): Promise<MenuItemDocument | null> {
+    ): Promise<MenuItemReadModel | null> {
         return this.menuItemModel
             .findOneAndUpdate(
                 {
@@ -310,15 +316,15 @@ export class MenuItemRepository
                     new: true,
                 },
             )
-            .lean()
-            .exec() as Promise<MenuItemDocument | null>;
+            .lean<MenuItemReadModel | null>()
+            .exec();
     }
 
     async toggleFeatured(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         isFeatured: boolean,
-    ): Promise<MenuItemDocument | null> {
+    ): Promise<MenuItemReadModel | null> {
         return this.menuItemModel
             .findOneAndUpdate(
                 {
@@ -335,15 +341,15 @@ export class MenuItemRepository
                     new: true,
                 },
             )
-            .lean()
-            .exec() as Promise<MenuItemDocument | null>;
+            .lean<MenuItemReadModel | null>()
+            .exec();
     }
 
     async appendImage(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         image: MenuItemImage,
-    ): Promise<MenuItemDocument | null> {
+    ): Promise<MenuItemReadModel | null> {
         return this.menuItemModel
             .findOneAndUpdate(
                 {
@@ -360,15 +366,15 @@ export class MenuItemRepository
                     new: true,
                 },
             )
-            .lean()
-            .exec() as Promise<MenuItemDocument | null>;
+            .lean<MenuItemReadModel | null>()
+            .exec();
     }
 
     async removeImageAt(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
         index: number,
-    ): Promise<MenuItemDocument | null> {
+    ): Promise<MenuItemReadModel | null> {
         const item = await this.findByIdInRestaurant(restaurantId, itemId);
         if (!item) return null;
 
@@ -395,8 +401,8 @@ export class MenuItemRepository
                     new: true,
                 },
             )
-            .lean()
-            .exec() as Promise<MenuItemDocument | null>;
+            .lean<MenuItemReadModel | null>()
+            .exec();
     }
 
     async bulkReorderByCategory(
@@ -428,7 +434,7 @@ export class MenuItemRepository
     async softDeleteInRestaurant(
         restaurantId: Types.ObjectId,
         itemId: Types.ObjectId,
-    ): Promise<MenuItemDocument | null> {
+    ): Promise<MenuItemReadModel | null> {
         return this.menuItemModel
             .findOneAndUpdate(
                 {
@@ -446,14 +452,14 @@ export class MenuItemRepository
                     new: true,
                 },
             )
-            .lean()
-            .exec() as Promise<MenuItemDocument | null>;
+            .lean<MenuItemReadModel | null>()
+            .exec();
     }
 
     async listPublicAvailableByRestaurant(
         restaurantId: Types.ObjectId,
         categoryIds: Types.ObjectId[],
-    ): Promise<MenuItemDocument[]> {
+    ): Promise<MenuItemReadModel[]> {
         if (!categoryIds.length) return [];
 
         return this.menuItemModel
@@ -464,8 +470,8 @@ export class MenuItemRepository
                 deleted_at: null,
             })
             .sort({ category_id: 1, sort_order: 1, created_at: 1 })
-            .lean()
-            .exec() as Promise<MenuItemDocument[]>;
+            .lean<MenuItemReadModel[]>()
+            .exec();
     }
 
     async searchPublicAvailableByRestaurant(
@@ -482,7 +488,7 @@ export class MenuItemRepository
             $text: { $search: query },
         };
 
-        const [result] = await this.menuItemModel.aggregate([
+        const [result] = await this.menuItemModel.aggregate<{ data: PublicMenuSearchItem[]; total: Array<{ total: number }> }>([
             { // Match 
                 $match: matchStage,
             },
@@ -530,7 +536,7 @@ export class MenuItemRepository
         ]).exec();
 
         return {
-            data: (result?.data ?? []) as Array<Record<string, unknown>>,
+            data: result?.data ?? [],
             total: Number(result?.total?.[0]?.total ?? 0),
         };
     }

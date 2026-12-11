@@ -1,10 +1,11 @@
+import { IS_PUBLIC_KEY } from 'src/infrastructure/http/decorators/public.decorator';
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Role } from '../constants/role.constant';
-import { IS_PUBLIC_KEY, ROLES_KEY } from '../decorators';
+import { ROLES_KEY } from 'src/common/decorators';
 import { ForbiddenException, UnauthorizedException } from '../exceptions';
 import { ERROR_CODE } from '../constants/error-code.constant';
-import { AccessTokenPayload } from 'src/modules/auth/auth.service';
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import { USER_PAYLOAD } from './jwt-auth.guard';
 import { Request } from 'express';
 

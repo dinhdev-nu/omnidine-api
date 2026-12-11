@@ -1,3 +1,5 @@
+import { Public } from 'src/infrastructure/http/decorators/public.decorator';
+import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { Body, Controller, Delete, Get, Param, Post, Req, Res } from "@nestjs/common";
 import {
     ApiBadRequestResponse,
@@ -18,15 +20,14 @@ import {
     ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { AuthService } from "./auth.service";
-import { Cookie, CurrentUser, Public } from "src/common/decorators";
-import { ThrottleCustom } from "src/common/decorators/throttler/throttler.decorator";
+import { Cookie, CurrentUser } from 'src/common/decorators';
+import { ThrottleCustom } from "src/infrastructure/throttling/throttle-custom.decorator";
 import {
     RegisterDTO, CheckEmailDTO, VerifyOTPDTO, ResendOTPDTO, LoginDTO, DeviceInfo,
     Send2FAOtpDTO, Verify2FAOTPDTO, ForgotPasswordDTO, VerifyForgotPasswordOTPDTO,
     ResetPasswordDTO, ChangePasswordDTO, Enable2FADTO, Disable2FADTO, RevokeSessionDTO,
     SendPhoneOTPDTO, VerifyPhoneOTPDTO,
 } from "./dto/auth.dto";
-import { SuccessResponse } from "src/common/interceptors/transform-response.interceptor";
 import { UserIP } from "src/common/decorators/user/ip.decorator";
 import { UserDevice } from "src/common/decorators/user/device.decorator";
 import { Request, Response } from "express";
@@ -112,10 +113,7 @@ export class AuthController {
     @Post("/register")
     async register(@Body() dto: RegisterDTO) {
         const res = await this.authService.register(dto)
-        return {
-            data: res,
-            message: "Registration successful, OTP sent to your email"
-        } as SuccessResponse
+        return res
     }
 
     @ApiOperation({ summary: 'Verify email OTP after registration' })
@@ -371,7 +369,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Post("/logout-all")
     async logoutAllSessions(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @CurrentUser('jti') jti: string,
         @Cookie('REFRESH_TOKEN') refresh_token: string,
         @Res({ passthrough: true }) res: Response
@@ -486,7 +484,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Post("/change-password")
     async changePassword(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @Cookie('REFRESH_TOKEN') refresh_token: string,
         @Body() dto: ChangePasswordDTO
     ) {
@@ -514,7 +512,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Post("/2fa/enable")
     async enable2FA(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @Body() dto: Enable2FADTO
     ) {
         return this.authService.enable2FA(user_id, dto.password)
@@ -538,7 +536,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Post("/2fa/disable")
     async disable2FA(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @Body() dto: Disable2FADTO
     ) {
         return this.authService.disable2FA(user_id, dto.password)
@@ -590,7 +588,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Get("/sessions")
     async getSessions(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @Cookie('REFRESH_TOKEN') refresh_token: string
     ) {
         return this.authService.getSessions(user_id, refresh_token)
@@ -619,7 +617,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Delete("/sessions")
     async revokeSession(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @Body() dto: RevokeSessionDTO,
         @Cookie('REFRESH_TOKEN') refresh_token: string,
         @CurrentUser('jti') jti: string,
@@ -658,7 +656,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Post('/phone/send-otp')
     async sendPhoneOTP(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @Body() dto: SendPhoneOTPDTO
     ) {
         return this.authService.sendPhoneOTP(user_id, dto.phone)
@@ -682,7 +680,7 @@ export class AuthController {
     @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
     @Post('/phone/verify-otp')
     async verifyPhoneOTP(
-        @CurrentUser('sub') user_id: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) user_id: Types.ObjectId,
         @Body() dto: VerifyPhoneOTPDTO
     ) {
         return this.authService.verifyPhoneOTP(user_id, dto.otp)

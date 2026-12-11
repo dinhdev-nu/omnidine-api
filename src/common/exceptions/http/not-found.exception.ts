@@ -1,6 +1,6 @@
 import { HttpStatus } from "@nestjs/common";
 import { BaseException } from "../base/base.exception";
-import { ERROR_CODE, ErrorCode } from "src/common/constants/error-code.constant";
+import type { ErrorCode } from "src/common/constants/error-code.constant";
 
 
 export class NotFoundException extends BaseException {

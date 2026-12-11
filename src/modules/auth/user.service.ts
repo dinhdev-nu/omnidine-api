@@ -1,3 +1,9 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
+import {
+  toUserResponse,
+  toUserPreferencesResponse,
+} from './mappers/user-response.mapper';
+import type { UserResponse } from './types/user-response.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
@@ -5,7 +11,6 @@ import { IUserRepository } from "./repositories/user.repository";
 import { BadRequestException, NotFoundException, TooManyRequestException } from "src/common/exceptions";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { UpdateUserPreferencesDTO, UpdateUserProfileDTO } from "./dto/user.dto";
-import Redis from "ioredis";
 
 
 const RATE_LIMIT_PROFILE_UPDATE = "ratelimit:profile:update:"
@@ -19,11 +24,10 @@ export class UserService {
         @Inject(INJECTION_TOKEN.USER_REPOSITORY)
         private readonly userRepository: IUserRepository,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-        private readonly redis: Redis
+        private readonly redisConnection: RedisService
     ) {}
 
-    async getUserProfile(userId: Types.ObjectId) {
+    async getUserProfile(userId: Types.ObjectId): Promise<UserResponse> {
         const user = await this.userRepository.getUserProfileById(userId);
         if (!user || user.status === 'banned') {
             throw new NotFoundException(
@@ -32,12 +36,12 @@ export class UserService {
             );
         }
 
-        return user;
+        return toUserResponse(user);
     }
 
     async updateAvatar(userId: Types.ObjectId, avatarUrl: string): Promise<boolean> {
-        const icr = await this.redis.incr(`${RATE_LIMIT_AVATAR_UPLOAD}${userId.toString()}`);
-        if (icr === 1) await this.redis.expire(`${RATE_LIMIT_AVATAR_UPLOAD}${userId.toString()}`, RATE_LIMIT_AVATAR_UPLOAD_TTL_SECONDS); // Reset sau 60s
+        const icr = await this.redisConnection.client.incr(`${RATE_LIMIT_AVATAR_UPLOAD}${userId.toString()}`);
+        if (icr === 1) await this.redisConnection.client.expire(`${RATE_LIMIT_AVATAR_UPLOAD}${userId.toString()}`, RATE_LIMIT_AVATAR_UPLOAD_TTL_SECONDS); // Reset sau 60s
         if (icr > 5) {
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,
@@ -56,8 +60,8 @@ export class UserService {
 
         // Rate limit
         const rateLimitKey = `${RATE_LIMIT_PROFILE_UPDATE}${userId.toString()}`;
-        const count = await this.redis.incr(rateLimitKey);
-        if (count === 1) await this.redis.expire(rateLimitKey, 300); // Reset sau 60s
+        const count = await this.redisConnection.client.incr(rateLimitKey);
+        if (count === 1) await this.redisConnection.client.expire(rateLimitKey, 300); // Reset sau 60s
         if (count > 10){
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,
@@ -76,7 +80,7 @@ export class UserService {
         const updatedUser = await this.userRepository.updateUserProfile(userId, {
             ...dto,
             date_of_birth: nextDateOfBirth,
-        } as UpdateUserProfileDTO & { date_of_birth?: Date });
+        });
 
         if (!updatedUser) {
             throw new NotFoundException(ERROR_CODE.USER_NOT_FOUND, 'Người dùng không tồn tại');
@@ -84,7 +88,7 @@ export class UserService {
 
         return {
             updated: true,
-            user: updatedUser
+            user: toUserResponse(updatedUser)
         };
     }
 
@@ -109,7 +113,7 @@ export class UserService {
 
         return {
             updated: true,
-            preferences: user.preferences
+            preferences: toUserPreferencesResponse(user.preferences)
         };
     }
 }

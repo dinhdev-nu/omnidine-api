@@ -1,3 +1,5 @@
+import { Public } from 'src/infrastructure/http/decorators/public.decorator';
+import { ThrottleCustom } from 'src/infrastructure/throttling/throttle-custom.decorator';
 import {
     Body,
     Controller,
@@ -31,14 +33,8 @@ import { Request } from "express";
 import { Types } from "mongoose";
 import { RESTAURANT_ROLE, RestaurantRole } from "src/common/constants/restaurant-role.constant";
 import { ROLE } from "src/common/constants/role.constant";
-import {
-    Public,
-    RequireRestaurant,
-    RestaurantRoles,
-    Roles,
-    ThrottleCustom,
-} from "src/common/decorators";
-import { ParseObjectIdPipe } from "src/common/pipes/parse-id.pipe";
+import { RequireRestaurant, RestaurantRoles, Roles } from 'src/common/decorators';
+import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import {
     CreateTableDto,
     DeleteTableResponseDto,
@@ -104,7 +100,7 @@ export class TableController {
     @Post()
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async createTable(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Body() payload: CreateTableDto,
     ) {
         return this.tableService.createTable(restaurantId, payload);
@@ -136,7 +132,7 @@ export class TableController {
     @Get()
     @RequireRestaurant()
     async listTables(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Query() query: ListTablesQueryDto,
         @CurrentActor('role') role : RestaurantRole,
     ) {
@@ -180,8 +176,8 @@ export class TableController {
     @Get(":table_id")
     @RequireRestaurant()
     async getTableDetail(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("table_id", ParseObjectIdPipe) tableId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("table_id", ObjectIdPipe) tableId: Types.ObjectId,
         @CurrentActor('role') role : RestaurantRole,
     ) {
         return this.tableService.getTableDetail(
@@ -222,8 +218,8 @@ export class TableController {
     @Patch(":table_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async updateTable(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("table_id", ParseObjectIdPipe) tableId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("table_id", ObjectIdPipe) tableId: Types.ObjectId,
         @Body() payload: UpdateTableDto,
     ) {
         return this.tableService.updateTable(restaurantId, tableId, payload);
@@ -260,8 +256,8 @@ export class TableController {
     @Patch(":table_id/status")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async updateTableStatus(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("table_id", ParseObjectIdPipe) tableId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("table_id", ObjectIdPipe) tableId: Types.ObjectId,
         @Body() payload: UpdateTableStatusDto,
     ) {
         return this.tableService.updateTableStatus(restaurantId, tableId, payload);
@@ -297,8 +293,8 @@ export class TableController {
     @Patch(":table_id/toggle")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async toggleTableActive(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("table_id", ParseObjectIdPipe) tableId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("table_id", ObjectIdPipe) tableId: Types.ObjectId,
     ) {
         return this.tableService.toggleTableActive(restaurantId, tableId);
     }
@@ -332,8 +328,8 @@ export class TableController {
     @Post(":table_id/qr")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async regenerateQrCode(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("table_id", ParseObjectIdPipe) tableId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("table_id", ObjectIdPipe) tableId: Types.ObjectId,
         @Req() req: Request,
     ) {
         return this.tableService.regenerateQrCode(
@@ -372,8 +368,8 @@ export class TableController {
     @Delete(":table_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async deleteTable(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("table_id", ParseObjectIdPipe) tableId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("table_id", ObjectIdPipe) tableId: Types.ObjectId,
     ) {
         return this.tableService.deleteTable(restaurantId, tableId);
     }

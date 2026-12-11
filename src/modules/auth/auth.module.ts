@@ -1,7 +1,13 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule } from '@nestjs/jwt';
-import { MailModule } from '../../shared/mail/mail.module';
+import { BullModule } from '@nestjs/bullmq';
+import { EmailModule } from 'src/infrastructure/email/email.module';
+import { QueueModule } from 'src/infrastructure/queue/queue.module';
+import { AuthNotificationMailer } from './notifications/auth-notification-mailer';
+import { AuthNotificationProducer } from './notifications/auth-notification.producer';
+import { AuthNotificationProcessor } from './notifications/auth-notification.processor';
+import { OTP_QUEUE } from './notifications/auth-notification-job.types';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserSession, UserSessionSchema } from './schemas/user-session.schema';
 import { AuthController } from './auth.controller';
@@ -23,13 +29,14 @@ import { UserService } from './user.service';
     { name: UserSession.name, schema: UserSessionSchema },
     { name: OAuthProvider.name, schema: OAuthProviderSchema }
   ]),
-    MailModule
+    EmailModule, QueueModule, BullModule.registerQueue({ name: OTP_QUEUE })
   ],
 
   controllers: [AuthController, UserController],
   providers: [
     AuthService,
     UserService,
+    AuthNotificationMailer, AuthNotificationProducer, AuthNotificationProcessor,
     {
       provide: INJECTION_TOKEN.USER_REPOSITORY,
       useClass: UserRepository

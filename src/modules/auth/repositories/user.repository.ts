@@ -1,34 +1,34 @@
 import { Injectable } from "@nestjs/common";
 import { BaseRepository, IBaseRepository } from "src/common/repositories/base.repository";
-import { User, UserDocument } from "../schemas/user.schema";
+import { User, UserReadModel, UserDocument } from "../schemas/user.schema";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 
-export interface IUserRepository extends IBaseRepository<UserDocument> {
-    findUserExistByEmail(email: string): Promise<UserDocument | null>;
-    findUserExistByPhone(phone: string): Promise<UserDocument | null>;
-    findUserPendingByEmail(email: string): Promise<UserDocument | null>;
-    findUserExistById(id: Types.ObjectId, includePassword?: boolean): Promise<UserDocument | null>;
+export interface IUserRepository extends IBaseRepository<User> {
+    findUserExistByEmail(email: string): Promise<UserReadModel | null>;
+    findUserExistByPhone(phone: string): Promise<UserReadModel | null>;
+    findUserPendingByEmail(email: string): Promise<UserReadModel | null>;
+    findUserExistById(id: Types.ObjectId, includePassword?: boolean): Promise<UserReadModel | null>;
     getUserPendingDocumentByEmail(email: string): Promise<UserDocument | null>;
-    getUserProfileById(id: Types.ObjectId): Promise<UserDocument | null>;
-    updateUserProfile(id: Types.ObjectId, data: Partial<UserDocument>): Promise<UserDocument | null>;
-    updateUserPreferences(id: Types.ObjectId, data: Partial<Record<string, unknown>>): Promise<UserDocument | null>;
+    getUserProfileById(id: Types.ObjectId): Promise<UserReadModel | null>;
+    updateUserProfile(id: Types.ObjectId, data: Partial<User>): Promise<UserReadModel | null>;
+    updateUserPreferences(id: Types.ObjectId, data: Partial<Record<string, unknown>>): Promise<UserReadModel | null>;
 }
 
 
 @Injectable()
 export class UserRepository 
-    extends BaseRepository<UserDocument> 
+    extends BaseRepository<User>
     implements IUserRepository 
 {
 
      constructor(
-        @InjectModel(User.name) private readonly userModel: Model<UserDocument>
+        @InjectModel(User.name) private readonly userModel: Model<User>
     ) {
         super(userModel);
     }
 
-    async updateUserProfile(id: Types.ObjectId, data: Partial<UserDocument>): Promise<UserDocument | null> {
+    async updateUserProfile(id: Types.ObjectId, data: Partial<User>): Promise<UserReadModel | null> {
         const update: Record<string, unknown> = {}
         if (data.full_name !== undefined) update['full_name'] = data.full_name;
         if (data.date_of_birth !== undefined) update['date_of_birth'] = data.date_of_birth;
@@ -43,7 +43,7 @@ export class UserRepository
         .exec();
     }
 
-    async updateUserPreferences(id: Types.ObjectId, data: Partial<Record<string, unknown>>): Promise<UserDocument | null> {
+    async updateUserPreferences(id: Types.ObjectId, data: Partial<Record<string, unknown>>): Promise<UserReadModel | null> {
         const update: Record<string, unknown> = {};
 
         if (data.language !== undefined) update['preferences.language'] = data.language;
@@ -69,14 +69,14 @@ export class UserRepository
         .exec();
     }
 
-    async getUserProfileById(id: Types.ObjectId): Promise<UserDocument | null> {
+    async getUserProfileById(id: Types.ObjectId): Promise<UserReadModel | null> {
         return this.model.findOne({ _id: id, deleted_at: null })
             .select('-deleted_at -__v -last_login_ip')
             .lean()
             .exec();
     }
 
-    async findUserExistById(id: Types.ObjectId, includePassword: boolean = false): Promise<UserDocument | null> {
+    async findUserExistById(id: Types.ObjectId, includePassword: boolean = false): Promise<UserReadModel | null> {
         const selectFields = includePassword ? '+password_hash' : '-deleted_at -__v -last_login_ip';
         return this.model.findOne({ _id: id, deleted_at: null })
             .select(selectFields)
@@ -84,14 +84,14 @@ export class UserRepository
             .exec();
     }
 
-    async findUserExistByEmail(email: string): Promise<UserDocument | null> {
+    async findUserExistByEmail(email: string): Promise<UserReadModel | null> {
         return this.model.findOne({ email, deleted_at: null })
             .select('+password_hash')
             .lean()
             .exec();
     }
     
-    async findUserExistByPhone(phone: string): Promise<UserDocument | null> {
+    async findUserExistByPhone(phone: string): Promise<UserReadModel | null> {
         return this.model.findOne({ phone, deleted_at: null })
             .select('+password_hash')
             .lean()
@@ -104,7 +104,7 @@ export class UserRepository
             .exec();
     }
 
-    async findUserPendingByEmail(email: string): Promise<UserDocument | null> {
+    async findUserPendingByEmail(email: string): Promise<UserReadModel | null> {
         return this.model.findOne({ email, deleted_at: null, status: 'pending' })
             .select('+password_hash')
             .lean()

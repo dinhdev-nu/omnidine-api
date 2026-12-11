@@ -1,22 +1,38 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
+import { toSessionResponse } from './mappers/user-response.mapper';
+import type { SessionResponse } from './types/user-response.types';
+import type {
+  AccessTokenPayload,
+  CachedSession,
+  RefreshTokenPayload,
+  RefreshTokenResponse,
+  TokenPair,
+} from './types/auth-contracts.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import { IUserRepository } from "./repositories/user.repository";
 import { CheckEmailDTO, LoginDTO, RegisterDTO, ResendOTPDTO, VerifyOTPDTO } from "./dto/auth.dto";
-import { BadRequestException, ConflictException, ForbiddenException, InternalServerException, NotFoundException, TooManyRequestException, UnauthorizedException } from "src/common/exceptions";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  TooManyRequestException,
+  UnauthorizedException,
+} from "src/common/exceptions";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { HashUtil } from "src/common/utils/hash.util";
 import { OtpUtils } from "src/common/utils/otp.util";
 import { Connection, Types } from "mongoose";
-import Redis from "ioredis";
-import { OTPProducer } from "src/queue/producers/otp.producer";
-import { UserDocument } from "./schemas/user.schema";
+import { AuthNotificationProducer } from './notifications/auth-notification.producer';
+import { UserReadModel } from "./schemas/user.schema";
 import { randomUUID } from "node:crypto";
 import { JwtService } from "@nestjs/jwt";
 import { AppConfigService } from "src/config/config.service";
 import { ISessionRepository } from "./repositories/session.repository";
 import { TimeUtil } from "src/common/utils/time.util";
 import { ObjectIdUtil } from "src/common/utils/object-id.util";
-import { DeviceInfo, UserSessionDocument } from "./schemas/user-session.schema";
+import { DeviceInfo } from "./schemas/user-session.schema";
 import { IOAuthProviderRepository } from "./repositories/oauth-provider.repository";
 import { InjectConnection } from "@nestjs/mongoose";
 import { PasswordResetStore } from "./password-reset.store";
@@ -60,24 +76,6 @@ type OTPValue = {
     otpHash: string;
     attempt: number;
 }
-export interface AccessTokenPayload {
-    sub: Types.ObjectId; // user id
-    system_role: 'user' | 'admin';
-    jti: string;
-    iat: number;
-    exp: number;
-}
-
-interface SessionData {
-    user_id: Types.ObjectId;
-    system_role: 'user' | 'admin';
-    remember_me: boolean;
-}
-
-interface RefreshTokenPayload extends AccessTokenPayload {
-    version: number;
-}
-
 interface GoogleTokenResponse {
     access_token: string;
     refresh_token?: string;
@@ -107,8 +105,7 @@ export class AuthService {
         @Inject(INJECTION_TOKEN.OAUTH_PROVIDER_REPOSITORY)
         private readonly providerRepository: IOAuthProviderRepository,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-        private readonly redis: Redis,
+        private readonly redisConnection: RedisService,
 
         @InjectConnection() 
         private readonly  conn: Connection,
@@ -117,9 +114,9 @@ export class AuthService {
 
         private readonly jwt: JwtService,
 
-        private readonly otpProducer: OTPProducer
+        private readonly otpProducer: AuthNotificationProducer
     ) {
-        this.passwordResetStore = new PasswordResetStore(redis);
+        this.passwordResetStore = new PasswordResetStore(this.redisConnection.client);
     }
 
     async checkEmailExist(dto: CheckEmailDTO): 
@@ -180,7 +177,7 @@ export class AuthService {
             otpHash: hashedOTP,
             attempt: 0
         } as OTPValue)
-        this.redis.set(KEY, value, 'EX', OTP_EXPIRATION_TIME);
+        this.redisConnection.client.set(KEY, value, 'EX', OTP_EXPIRATION_TIME);
 
         // Send OTP queue
         await this.otpProducer.sendMailOTP({
@@ -203,7 +200,7 @@ export class AuthService {
 
         // Get OTP
         const KEY = `${OTP_EMAIL_PREFIX}${user._id}`;
-        const rawOtp = await this.redis.get(KEY);
+        const rawOtp = await this.redisConnection.client.get(KEY);
         if (!rawOtp) {
             throw new NotFoundException( ERROR_CODE.OTP_NOT_FOUND, "OTP đã hết hạn" )
         }
@@ -212,7 +209,7 @@ export class AuthService {
 
         // Check attempt
         if (otpValue.attempt >= 5) {
-            await this.redis.del(KEY);
+            await this.redisConnection.client.del(KEY);
             throw new TooManyRequestException( ERROR_CODE.OTP_ATTEMPT_EXCEEDED, "Nhập sai OTP quá số lần cho phép. Vui lòng yêu cầu OTP mới" )
         }
         
@@ -220,7 +217,7 @@ export class AuthService {
         const isValidOTP = await HashUtil.compareSha256(dto.otp, otpValue.otpHash);
         if (!isValidOTP) {
             otpValue.attempt += 1;
-            await this.redis.set(KEY, JSON.stringify(otpValue), 'KEEPTTL');
+            await this.redisConnection.client.set(KEY, JSON.stringify(otpValue), 'KEEPTTL');
             throw new BadRequestException(
                 ERROR_CODE.OTP_INVALID,
                 "Sai OTP. Còn " + (5 - otpValue.attempt) + " lần thử."
@@ -231,7 +228,7 @@ export class AuthService {
         user.email_verified_at = new Date();
         user.status = 'active';
         await user.save();
-        await this.redis.del(KEY);   
+        await this.redisConnection.client.del(KEY);
         
         return { verified: true }
     }
@@ -241,8 +238,8 @@ export class AuthService {
         // rate limit : email 
         const emailHash = await HashUtil.hashWithSHA256(dto.email);
         const RATE_LIMIT_KEY = `resend_otp:email:${emailHash}`;
-        const count = await this.redis.incr(RATE_LIMIT_KEY);
-        if(count === 1) await this.redis.expire(RATE_LIMIT_KEY, 600);// 10 minutes
+        const count = await this.redisConnection.client.incr(RATE_LIMIT_KEY);
+        if(count === 1) await this.redisConnection.client.expire(RATE_LIMIT_KEY, 600);// 10 minutes
         if (count > 3) {
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,
@@ -257,8 +254,8 @@ export class AuthService {
         }
         
         // Del old OTP
-        const KEY = `${OTP_EMAIL_PREFIX}${userExist._id}`;
-        await this.redis.del(KEY);
+        const KEY = `${OTP_EMAIL_PREFIX}${userExist._id.toString()}`;
+        await this.redisConnection.client.del(KEY);
         
         // Create new OTP
         const otp = OtpUtils.generateOTP()
@@ -267,7 +264,7 @@ export class AuthService {
             otpHash: hashedOtp,
             attempt: 0
         } as OTPValue)
-        await this.redis.set(KEY, value, 'EX', OTP_EXPIRATION_TIME);
+        await this.redisConnection.client.set(KEY, value, 'EX', OTP_EXPIRATION_TIME);
 
         await this.otpProducer.sendMailOTP({
             email: dto.email,
@@ -287,8 +284,8 @@ export class AuthService {
 
         // Ratelimit identifier (email or phone) — giới hạn tổng số lần thử trong 15 phút
         const indentifierRateKey = `login_attempt:${dto.identifier}`;
-        const indentifierCount = await this.redis.incr(indentifierRateKey);
-        if (indentifierCount === 1) await this.redis.expire(indentifierRateKey, 15 * 60); // 15 minutes
+        const indentifierCount = await this.redisConnection.client.incr(indentifierRateKey);
+        if (indentifierCount === 1) await this.redisConnection.client.expire(indentifierRateKey, 15 * 60); // 15 minutes
         if (indentifierCount > 10) {
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,
@@ -298,7 +295,7 @@ export class AuthService {
 
         // Kiểm tra số lần đăng nhập sai liên tiếp (reset khi thành công)
         const FAIL_KEY = `${LOGIN_FAILED_PREFIX}${dto.identifier}`;
-        const rawFailCount = await this.redis.get(FAIL_KEY);
+        const rawFailCount = await this.redisConnection.client.get(FAIL_KEY);
         if (rawFailCount && parseInt(rawFailCount) >= 5) {
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,
@@ -307,7 +304,7 @@ export class AuthService {
         }
 
         // Get user 
-        let user: UserDocument | null = null;
+        let user: UserReadModel | null = null;
         if (dto.identifier_type === 'email') {
             user = await this.userRepository.findUserExistByEmail(dto.identifier);
         } else {
@@ -332,18 +329,18 @@ export class AuthService {
         const isPasswordValid = await HashUtil.compare(dto.password, user.password_hash);
         if (!isPasswordValid) {
             // Tăng counter fail chỉ khi sai mật khẩu
-            const newFailCount = await this.redis.incr(FAIL_KEY);
-            if (newFailCount === 1) await this.redis.expire(FAIL_KEY, 15 * 60);
+            const newFailCount = await this.redisConnection.client.incr(FAIL_KEY);
+            if (newFailCount === 1) await this.redisConnection.client.expire(FAIL_KEY, 15 * 60);
             throw new UnauthorizedException(ERROR_CODE.INVALID_CREDENTIALS, "Sai mật khẩu");
         }
 
-        await this.redis.del(FAIL_KEY, indentifierRateKey);
+        await this.redisConnection.client.del(FAIL_KEY, indentifierRateKey);
 
         // Check 2FA (nếu có) 
         if (user.two_factor_enabled) {
             // do something
             const temp_token = await HashUtil.randomBytesHex(32);
-            await this.redis.set(`${PENDING_2FA_PREFIX}${temp_token}`, JSON.stringify({
+            await this.redisConnection.client.set(`${PENDING_2FA_PREFIX}${temp_token}`, JSON.stringify({
                 user_id: user._id.toString(),
                 ip: dto.user_ip ?? null,
                 remember_me: dto.remember_me,
@@ -366,7 +363,7 @@ export class AuthService {
         }
     }
 
-    private async createSession(user: UserDocument, dto: LoginDTO){
+    private async createSession(user: Pick<UserReadModel, '_id' | 'system_role'>, dto: LoginDTO): Promise<TokenPair> {
 
         // Generate token pair
         const { access_token, refresh_token } = await this.generateTokenPair(
@@ -390,11 +387,12 @@ export class AuthService {
 
         // Save session to redis
         const KEY_SESSION = `${SESSION_PREFIX}${refreshTokenHash}`;
-        await this.redis.set(KEY_SESSION, JSON.stringify({
-            user_id: session.user_id,
+        const cachedSession: CachedSession = {
+            user_id: session.user_id.toString(),
             system_role: user.system_role,
             remember_me: session.remember_me
-        } as SessionData), 'EX', TimeUtil.parseTtlString(refresh_token_ttl))
+        };
+        await this.redisConnection.client.set(KEY_SESSION, JSON.stringify(cachedSession), 'EX', TimeUtil.parseTtlString(refresh_token_ttl))
 
         // Update user 
         await this.userRepository.update(user._id, {
@@ -408,11 +406,11 @@ export class AuthService {
         }
     }
 
-    async refreshToken(refresh_token: string): Promise<{ access_token: string, refresh_token?: string, remember_me?: boolean}> { 
+    async refreshToken(refresh_token: string): Promise<RefreshTokenResponse> {
         // Verify refresh token
         let payload: RefreshTokenPayload;
         try {
-            payload = this.jwt.verify(refresh_token, { secret: this.config.jwt.refreshSecret, algorithms: ['HS256'] });
+            payload = this.jwt.verify<RefreshTokenPayload>(refresh_token, { secret: this.config.jwt.refreshSecret, algorithms: ['HS256'] });
         } catch (err: any) {
               if (err.name === "TokenExpiredError") throw new UnauthorizedException(ERROR_CODE.TOKEN_EXPIRED, "Token hết hạn");
                 throw new UnauthorizedException(ERROR_CODE.UNAUTHORIZED, "Token không hợp lệ");
@@ -421,9 +419,9 @@ export class AuthService {
         // Get Session
         const hash = await HashUtil.hashWithSHA256(refresh_token);
         const KEY_SESSION = `${SESSION_PREFIX}${hash}`;
-        const rawSession = await this.redis.get(KEY_SESSION);
+        const rawSession = await this.redisConnection.client.get(KEY_SESSION);
 
-        let session: UserSessionDocument | SessionData;
+        let session: CachedSession;
         if (!rawSession) {
             // Get DB
             const dbSession = await this.sessionRepository.findSessionByTokenHash(hash);
@@ -433,19 +431,20 @@ export class AuthService {
                     "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại."
                 )
             }
-            session = dbSession;
-            // Cache session to redis
-            await this.redis.set(KEY_SESSION, JSON.stringify({
-                user_id: dbSession.user_id,
+            session = {
+                user_id: dbSession.user_id.toString(),
                 system_role: payload.system_role,
                 remember_me: dbSession.remember_me
-            } as SessionData), 'EX', Math.floor((dbSession.expires_at.getTime() - Date.now()) / 1000))
+            };
+            // Cache the same JSON contract used on cache hits.
+            await this.redisConnection.client.set(KEY_SESSION, JSON.stringify(session), 'EX', Math.floor((dbSession.expires_at.getTime() - Date.now()) / 1000))
         } else {
-            session = JSON.parse(rawSession) as SessionData;
+            session = JSON.parse(rawSession) as CachedSession;
         }
 
         // Check User 
-        const user = await this.userRepository.findById(payload.sub);
+        const userId = ObjectIdUtil.toObjectId(payload.sub, "sub");
+        const user = await this.userRepository.findById(userId);
         if (!user || user.deleted_at || user.status === 'banned' || user.status === 'inactive') {
             throw new ForbiddenException(ERROR_CODE.USER_STATUS_INVALID,`Tài khoản bị khóa.`)
         }
@@ -473,7 +472,7 @@ export class AuthService {
         // Handle refresh token rotation
         const lockKey = `${RORATE_LOCK_PREFIX}${hash}`;
         const resultKey = `${RORATE_RESULT_PREFIX}${hash}`;
-        const acquired = await this.redis.set(lockKey, 'locked', 'EX', 10, 'NX'); // Thời gian lock 10s
+        const acquired = await this.redisConnection.client.set(lockKey, 'locked', 'EX', 10, 'NX'); // Thời gian lock 10s
         
         if (!acquired) {
             return await this.waitForRotationResult(resultKey);
@@ -481,7 +480,7 @@ export class AuthService {
 
         // Generate new token pair
         const { access_token, refresh_token: newRefreshToken } = await this.generateTokenPair(
-            ObjectIdUtil.toObjectId(payload.sub, "sub"),
+            userId,
             payload.system_role,
             session.remember_me
         );
@@ -494,7 +493,7 @@ export class AuthService {
 
         // Create new session and update old session with transaction
         await this.sessionRepository.create({
-            user_id: ObjectIdUtil.toObjectId(payload.sub, "sub"),
+            user_id: userId,
             expires_at: new Date(Date.now() + TimeUtil.parseTtlString(newTtl) * 1000),
             remember_me: session.remember_me,
             token_hash: newHash,
@@ -503,16 +502,17 @@ export class AuthService {
         })
 
         // Update Redis
-        const newSessionData: SessionData = {
-            user_id: ObjectIdUtil.toObjectId(payload.sub, "sub"),
+        const newSessionData: CachedSession = {
+            user_id: payload.sub,
             system_role: payload.system_role,
             remember_me: session.remember_me
         }
+        const rotationResult: TokenPair = { access_token, refresh_token: newRefreshToken };
         await Promise.all([
-            this.redis.set(`${SESSION_PREFIX}${newHash}`, JSON.stringify(newSessionData), 'EX', TimeUtil.parseTtlString(newTtl)),
-            this.redis.del(KEY_SESSION),
-            this.redis.set(resultKey, JSON.stringify({ access_token, refresh_token: newRefreshToken }), 'EX', 10),
-            this.redis.del(lockKey)
+            this.redisConnection.client.set(`${SESSION_PREFIX}${newHash}`, JSON.stringify(newSessionData), 'EX', TimeUtil.parseTtlString(newTtl)),
+            this.redisConnection.client.del(KEY_SESSION),
+            this.redisConnection.client.set(resultKey, JSON.stringify(rotationResult), 'EX', 10),
+            this.redisConnection.client.del(lockKey)
         ])
         
         return { access_token, refresh_token: newRefreshToken, remember_me: session.remember_me }
@@ -522,7 +522,7 @@ export class AuthService {
         
         // Get pending 2FA data
         const KEY_PENDING_2FA = `${PENDING_2FA_PREFIX}${temp_token}`;
-        const rawPending = await this.redis.get(KEY_PENDING_2FA);
+        const rawPending = await this.redisConnection.client.get(KEY_PENDING_2FA);
 
         if (!rawPending) {
             throw new BadRequestException(ERROR_CODE.TEMP_TOKEN_NOT_FOUND,"Phiên hết hạn")
@@ -537,8 +537,8 @@ export class AuthService {
 
         // Rate limit check
         const RATE_KEY = 'rate:send:2fa:' + pending.user_id
-        const count = await this.redis.incr(RATE_KEY);
-        if (count === 1) await this.redis.expire(RATE_KEY, 15 * 60); // 15 minutes
+        const count = await this.redisConnection.client.incr(RATE_KEY);
+        if (count === 1) await this.redisConnection.client.expire(RATE_KEY, 15 * 60); // 15 minutes
         if (count > 3) {
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,
@@ -559,10 +559,10 @@ export class AuthService {
 
         await Promise.all([
 
-            this.redis.set(OTP_KEY, otpValue, 'EX', OTP_EXPIRATION_TIME),
+            this.redisConnection.client.set(OTP_KEY, otpValue, 'EX', OTP_EXPIRATION_TIME),
             
             // Gia hạn thời gian tồn tại của temp_token để người dùng có thể nhập OTP
-            this.redis.set(KEY_PENDING_2FA, rawPending, 'EX', 15 * 60), // 15 minutes
+            this.redisConnection.client.set(KEY_PENDING_2FA, rawPending, 'EX', 15 * 60), // 15 minutes
     
             // Send OTP queue
             this.otpProducer.sendMailOTP({
@@ -583,7 +583,7 @@ export class AuthService {
         const KEY_PENDING_2FA = `${PENDING_2FA_PREFIX}${temp_token}`;
 
         // Get pending 2FA data
-        const rawPending = await this.redis.get(KEY_PENDING_2FA);
+        const rawPending = await this.redisConnection.client.get(KEY_PENDING_2FA);
         if (!rawPending) {
             throw new BadRequestException(ERROR_CODE.TEMP_TOKEN_NOT_FOUND,"Phiên hết hạn")
         }
@@ -597,41 +597,41 @@ export class AuthService {
 
         // Rate limit check
         const OTP_2FA_FAIL_KEY = `${OTP_2FA_FAIL_PREFIX}${pending.user_id}`;
-        const rawFailCount = await this.redis.get(OTP_2FA_FAIL_KEY);
+        const rawFailCount = await this.redisConnection.client.get(OTP_2FA_FAIL_KEY);
         if (rawFailCount && parseInt(rawFailCount ?? "0") >= 5) {
-            await this.redis.del(KEY_PENDING_2FA);
+            await this.redisConnection.client.del(KEY_PENDING_2FA);
             throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS,"Khóa 2FA. Phiên bị hủy")
         }
 
         // Get OTP
         const OTP_KEY = `${OTP_2FA_PREFIX}${temp_token}`;
-        const rawOtp = await this.redis.get(OTP_KEY);
+        const rawOtp = await this.redisConnection.client.get(OTP_KEY);
         if (!rawOtp) {
             throw new BadRequestException(ERROR_CODE.OTP_NOT_FOUND,"OTP không tồn tại hoặc đã hết hạn")
         }
 
         const otpData = JSON.parse(rawOtp) as OTPValue & { user_id: string };
         if(otpData.attempt >= 5) {
-            this.redis.del(OTP_KEY);
+            this.redisConnection.client.del(OTP_KEY);
             throw new BadRequestException(ERROR_CODE.OTP_ATTEMPT_EXCEEDED, "Nhập sai OTP quá số lần cho phép. Vui lòng gửi OTP mới")
         }
 
         const isValidOTP = await HashUtil.compareSha256(otp, otpData.otpHash);
         if (!isValidOTP) {
-            const newFail = await this.redis.incr(OTP_2FA_FAIL_KEY);
-            if (newFail === 1) await this.redis.expire(OTP_2FA_FAIL_KEY, 15 * 60);
+            const newFail = await this.redisConnection.client.incr(OTP_2FA_FAIL_KEY);
+            if (newFail === 1) await this.redisConnection.client.expire(OTP_2FA_FAIL_KEY, 15 * 60);
 
             otpData.attempt += 1;
-            await this.redis.set(OTP_KEY, JSON.stringify(otpData), 'KEEPTTL');
+            await this.redisConnection.client.set(OTP_KEY, JSON.stringify(otpData), 'KEEPTTL');
 
             throw new BadRequestException(ERROR_CODE.OTP_INVALID,`Sai OTP. Còn ${5 - newFail} lần`)
         }
 
         // Del OTP and pending 2FA
         await Promise.all([
-            this.redis.del(OTP_KEY),
-            this.redis.del(KEY_PENDING_2FA),
-            this.redis.del(OTP_2FA_FAIL_KEY)
+            this.redisConnection.client.del(OTP_KEY),
+            this.redisConnection.client.del(KEY_PENDING_2FA),
+            this.redisConnection.client.del(OTP_2FA_FAIL_KEY)
         ])
 
         // Create session
@@ -670,19 +670,19 @@ export class AuthService {
         // Hash token
         const hash = await HashUtil.hashWithSHA256(refresh_token);
         const KEY_SESSION = `${SESSION_PREFIX}${hash}`;
-        const remainingTtl = await this.redis.ttl(KEY_SESSION);
+        const remainingTtl = await this.redisConnection.client.ttl(KEY_SESSION);
 
         // Update session in DB
         const session = await this.sessionRepository.updateSessionLogoutByTokenHash(hash);
         if (!session) return { logged_out: false };
 
         // Remove session in Redis
-        await this.redis.del(KEY_SESSION);
+        await this.redisConnection.client.del(KEY_SESSION);
 
         // Set blacklist
         if ( access_token_jti && remainingTtl > 0 ) {
             const KEY_BLACKLIST = `${JWT_BLACKLIST_PREFIX}${access_token_jti}`; // jti của access token
-            await this.redis.set(KEY_BLACKLIST, 'blacklisted', 'EX', remainingTtl); 
+            await this.redisConnection.client.set(KEY_BLACKLIST, 'blacklisted', 'EX', remainingTtl);
         }
 
         return { logged_out: true }
@@ -703,7 +703,7 @@ export class AuthService {
         const SESSION_KEYS = sessions
             .map((s) => (s.token_hash ? `${SESSION_PREFIX}${s.token_hash}` : null))
             .filter((key): key is string => key !== null);
-        if (SESSION_KEYS.length > 0) await this.redis.del(...SESSION_KEYS);
+        if (SESSION_KEYS.length > 0) await this.redisConnection.client.del(...SESSION_KEYS);
         return { logged_out_count: updateResult.modifiedCount };
     }
 
@@ -715,7 +715,7 @@ export class AuthService {
         // Set blacklist for all current tokens
         const hash = await HashUtil.hashWithSHA256(current_refresh_token);
         const keySession = `${SESSION_PREFIX}${hash}`;
-        let remainingTtl = await this.redis.ttl(keySession);
+        let remainingTtl = await this.redisConnection.client.ttl(keySession);
         if (remainingTtl <= 0) {
             const currentSession = await this.sessionRepository.findSessionByTokenHash(hash);
             if (currentSession?.expires_at) {
@@ -727,7 +727,7 @@ export class AuthService {
 
         if (current_access_token_jti && remainingTtl > 0) {
             const KEY_BLACKLIST = `${JWT_BLACKLIST_PREFIX}${current_access_token_jti}`;
-            await this.redis.set(KEY_BLACKLIST, 'blacklisted', 'EX', remainingTtl);
+            await this.redisConnection.client.set(KEY_BLACKLIST, 'blacklisted', 'EX', remainingTtl);
         }
 
         return { logged_out_count: updateResult.logged_out_count };
@@ -758,7 +758,7 @@ export class AuthService {
         const hashedOTP = await HashUtil.hashWithSHA256(otp);
 
         await Promise.all([
-            this.redis.set(
+            this.redisConnection.client.set(
                 sessionKey,
                 JSON.stringify(
                     canResetPassword
@@ -768,7 +768,7 @@ export class AuthService {
                 'EX',
                 PWRESET_SESSION_EXPIRATION_TIME,
             ),
-            this.redis.set(
+            this.redisConnection.client.set(
                 otpKey,
                 JSON.stringify({ otpHash: hashedOTP, attempt: 0 } as OTPValue),
                 'EX',
@@ -859,8 +859,8 @@ export class AuthService {
     ): Promise<{ changed: boolean }> {
         // Rate limit user_id
         const RATE_KEY = `${RATELIMIT_CHANGE_PW_PREFIX}${user_id}`;
-        const count = await this.redis.incr(RATE_KEY);
-        if (count === 1) await this.redis.expire(RATE_KEY, 3600); // 1h
+        const count = await this.redisConnection.client.incr(RATE_KEY);
+        if (count === 1) await this.redisConnection.client.expire(RATE_KEY, 3600); // 1h
         if (count > 5) {
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,
@@ -897,7 +897,7 @@ export class AuthService {
             .map((s) => (s.token_hash ? `${SESSION_PREFIX}${s.token_hash}` : null))
             .filter((key): key is string => key !== null);
         if (SESSION_KEYS.length > 0) {
-            await this.redis.del(...SESSION_KEYS);
+            await this.redisConnection.client.del(...SESSION_KEYS);
         }
 
         return { changed: true }
@@ -945,17 +945,10 @@ export class AuthService {
     async getSessions(
         user_id: Types.ObjectId,
         current_refresh_token: string
-    ): Promise<{ sessions: Array<any> }> {
+    ): Promise<{ sessions: SessionResponse[] }> {
         const sessions = await this.sessionRepository.findAllByUserId(user_id);
         const hash = await HashUtil.hashWithSHA256(current_refresh_token);
-        const mapped = sessions.map(s => ({
-            session_id: s._id,
-            device_info: s.device_info,
-            ip_address: s.ip_address,
-            created_at: s.created_at,
-            expires_at: s.expires_at,
-            is_current: s.token_hash === hash,
-        }))
+        const mapped = sessions.map(session => toSessionResponse(session, hash));
 
         return { sessions:  mapped};
     }
@@ -972,19 +965,19 @@ export class AuthService {
             throw new NotFoundException(ERROR_CODE.SESSION_NOT_FOUND, "Phiên đăng nhập không tồn tại")
         }
 
-        let remainingTtl = await this.redis.ttl(`${SESSION_PREFIX}${session.token_hash}`);
+        let remainingTtl = await this.redisConnection.client.ttl(`${SESSION_PREFIX}${session.token_hash}`);
         if (remainingTtl <= 0) {
             remainingTtl = Math.floor((new Date(session.expires_at).getTime() - Date.now()) / 1000);
         }
         
         await Promise.all([
             this.sessionRepository.updateSessionLogoutByTokenHash(session.token_hash), // Cập nhật session trong DB
-            this.redis.del(`${SESSION_PREFIX}${session.token_hash}`) // Xoá session trong Redis
+            this.redisConnection.client.del(`${SESSION_PREFIX}${session.token_hash}`) // Xoá session trong Redis
         ])
 
         const isCurrentSession = await HashUtil.compareSha256(current_refresh_token, session.token_hash);
         if (isCurrentSession && access_token_jti && remainingTtl > 0) {
-            await this.redis.set(`${JWT_BLACKLIST_PREFIX}${access_token_jti}`, '1', 'EX', remainingTtl);
+            await this.redisConnection.client.set(`${JWT_BLACKLIST_PREFIX}${access_token_jti}`, '1', 'EX', remainingTtl);
         }
             
         return { revoked: true, isCurrentSession }
@@ -993,8 +986,8 @@ export class AuthService {
 
     async sendPhoneOTP(user_id: Types.ObjectId, phone: string): Promise<{ message: string, expires_in: number}> {
         const RATE_KEY = `${RATELIMIT_SMS_PREFIX}${user_id}`;
-        const count = await this.redis.incr(RATE_KEY);
-        if (count === 1) await this.redis.expire(RATE_KEY, 86400); // 1 day
+        const count = await this.redisConnection.client.incr(RATE_KEY);
+        if (count === 1) await this.redisConnection.client.expire(RATE_KEY, 86400); // 1 day
         else if (count > 5) {
             throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, "Quá nhiều yêu cầu, vui lòng thử lại sau");
         }
@@ -1011,7 +1004,7 @@ export class AuthService {
 
         // Save OTP to Redis
         const OTP_KEY = `${OTP_PHONE_VERIFY_PREFIX}${user_id}`;
-        await this.redis.set(OTP_KEY, JSON.stringify({
+        await this.redisConnection.client.set(OTP_KEY, JSON.stringify({
             otpHash: hashedOTP,
             attempt: 0,
             phone
@@ -1029,21 +1022,21 @@ export class AuthService {
     
     async verifyPhoneOTP(user_id: Types.ObjectId, otp: string): Promise<{ verified: boolean }> {
         const OTP_KEY = `${OTP_PHONE_VERIFY_PREFIX}${user_id}`;
-        const rawOtp = await this.redis.get(OTP_KEY);
+        const rawOtp = await this.redisConnection.client.get(OTP_KEY);
         if (!rawOtp) {
             throw new BadRequestException(ERROR_CODE.OTP_NOT_FOUND, "OTP không tồn tại hoặc đã hết hạn")
         }
 
         const otpData = JSON.parse(rawOtp) as OTPValue & { phone: string };
         if (otpData.attempt >= 5) {
-            await this.redis.del(OTP_KEY);
+            await this.redisConnection.client.del(OTP_KEY);
             throw new TooManyRequestException(ERROR_CODE.OTP_ATTEMPT_EXCEEDED, "Nhập sai OTP quá số lần cho phép. Vui lòng gửi OTP mới")
         }
 
         const isValidOTP = await HashUtil.compareSha256(otp, otpData.otpHash);
         if (!isValidOTP) {
             otpData.attempt += 1;
-            await this.redis.set(OTP_KEY, JSON.stringify(otpData), 'KEEPTTL');
+            await this.redisConnection.client.set(OTP_KEY, JSON.stringify(otpData), 'KEEPTTL');
             throw new BadRequestException(ERROR_CODE.OTP_INVALID, `Sai OTP. Còn ${5 - otpData.attempt} lần thử`)
         }
 
@@ -1053,7 +1046,7 @@ export class AuthService {
             phone_verified_at: new Date()
         })
 
-        await this.redis.del(OTP_KEY);
+        await this.redisConnection.client.del(OTP_KEY);
         return { verified: true }
     }
 
@@ -1064,7 +1057,7 @@ export class AuthService {
         const pkce_verifier = await HashUtil.randomBytesHex(32);
 
         // Lưu state và pkce_verifier vào Redis để xác thực khi callback
-        await this.redis.set(`${OAUTH_STATE_PREFIX}${state}`, JSON.stringify({
+        await this.redisConnection.client.set(`${OAUTH_STATE_PREFIX}${state}`, JSON.stringify({
             provider,
             pkce_verifier
         }as OAuthStateData), 'EX', 15 * 60); // 15 minutes
@@ -1094,11 +1087,11 @@ export class AuthService {
     ): Promise<{ access_token: string, refresh_token: string }> 
     {
         const stateKey = `${OAUTH_STATE_PREFIX}${state}`;
-        const rawState = await this.redis.get(stateKey);
+        const rawState = await this.redisConnection.client.get(stateKey);
         if (!rawState) {
             throw new BadRequestException(ERROR_CODE.TEMP_TOKEN_NOT_FOUND, "Phiên hết hạn hoặc không hợp lệ")
         }
-        await this.redis.del(stateKey);
+        await this.redisConnection.client.del(stateKey);
 
         const stateData = JSON.parse(rawState) as OAuthStateData;
         if (stateData.provider !== provider) {
@@ -1253,12 +1246,12 @@ export class AuthService {
         user_id: Types.ObjectId,
         system_role: 'user' | 'admin',
         remember_me: boolean
-    ): Promise<{ access_token: string, refresh_token: string}> {
+    ): Promise<TokenPair> {
         // Generate accsss token
         const now = Math.floor(Date.now() / 1000);
         const refreshTokenTtl = remember_me ? this.config.jwt.refreshTtl : REFRESH_TTL_NOT_REMEMBER;
         const accessTokenPayload: AccessTokenPayload = {
-            sub: user_id,
+            sub: user_id.toString(),
             system_role: system_role,
             jti: randomUUID(),
             iat: now,
@@ -1266,7 +1259,7 @@ export class AuthService {
         }
         // Generate refresh token
         const refreshTokenPayload: RefreshTokenPayload = {
-            sub: user_id,
+            sub: user_id.toString(),
             system_role: system_role,
             jti: randomUUID(),
             version: 1,
@@ -1286,11 +1279,11 @@ export class AuthService {
 
     
 
-    private async waitForRotationResult(resultKey: string): Promise<any> {
+    private async waitForRotationResult(resultKey: string): Promise<TokenPair> {
         let attempts = 0;
         while (attempts < 10) { // Thử tối đa 5 giây (mỗi lần 500ms)
-            const cached = await this.redis.get(resultKey);
-            if (cached) return JSON.parse(cached);
+            const cached = await this.redisConnection.client.get(resultKey);
+            if (cached) return JSON.parse(cached) as TokenPair;
             
             await new Promise(res => setTimeout(res, 500));
             attempts++;

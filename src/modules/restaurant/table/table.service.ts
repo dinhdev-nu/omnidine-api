@@ -1,7 +1,28 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
+import {
+  toTableResponse,
+  toTableListResponse,
+  toTableDetailResponse,
+  toTableStatusResponse,
+  toTableActiveResponse,
+  toTableQrResponse,
+  toPublicTableResponse,
+} from './mappers/table-response.mapper';
+import type {
+  TablePersistedResponseDto,
+  ListTablesResponseDto,
+  TableDetailOwnerResponseDto,
+  TableDetailStaffResponseDto,
+  UpdateTableResponseDto,
+  UpdateTableStatusResponseDto,
+  ToggleTableActiveResponseDto,
+  RegenerateTableQrResponseDto,
+  PublicTableScanResponseDto,
+} from './dto/table.dto';
+import type { CachedTable, TableLookup } from './types/table-cache.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { Connection, Types } from "mongoose";
-import Redis from "ioredis";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import {
@@ -19,8 +40,7 @@ import {
     UpdateTableStatusDto,
 } from "./dto/table.dto";
 import { ITableRepository, IUpdateTablePayload } from "./repositories/table.repository";
-import { TableDocument, TableStatus } from "./schemas/table.schema";
-import { ObjectUtil } from "src/common/utils/object.util";
+import { TableReadModel, TableStatus } from "./schemas/table.schema";
 import { RestaurantService } from "../restaurant.service";
 import { IOrderRepository } from "../../order/repositories/order.repository";
 import { InjectConnection } from "@nestjs/mongoose";
@@ -70,14 +90,13 @@ export class TableService {
 
         private readonly restaurantService: RestaurantService,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-        private readonly redis: Redis,
+        private readonly redisConnection: RedisService,
     ) {}
 
     async createTable(
         resId: Types.ObjectId,
         payload: CreateTableDto,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<TablePersistedResponseDto> {
         await this.checkWriteRateLimit(resId);
 
         const totalTables = await this.tableRepository.countByRestaurant(resId);
@@ -111,16 +130,16 @@ export class TableService {
             qr_code: null,
         });
 
-        await this.redis.del(`${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`);
+        await this.redisConnection.client.del(`${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`);
 
-        return this.toPlainObject(created);
+        return toTableResponse(created);
     }
 
     async listTables(
         resId: Types.ObjectId,
         query: ListTablesQueryDto = {},
         role: RestaurantRole,
-    ): Promise<{ data: Record<string, unknown>[]; total: number }> {
+    ): Promise<ListTablesResponseDto> {
         if (
             query.capacity_min !== undefined &&
             query.capacity_max !== undefined &&
@@ -133,14 +152,14 @@ export class TableService {
         }
 
         const listKey = `${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`;
-        const cached = await this.redis.get(listKey);
+        const cached = await this.redisConnection.client.get(listKey);
 
-        let allTables: TableDocument[];
+        let allTables: TableLookup[];
         if (cached) {
-            allTables = JSON.parse(cached) as TableDocument[];
+            allTables = JSON.parse(cached) as CachedTable[];
         } else {
             allTables = await this.tableRepository.listByRestaurant(resId);
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 listKey,
                 JSON.stringify(allTables),
                 "EX",
@@ -171,7 +190,7 @@ export class TableService {
             return true;
         });
         return {
-            data: filtered.map((table) => this.serializeListRow(table, role)),
+            data: filtered.map((table) => toTableListResponse(table, role === "owner" || role === "admin")),
             total: filtered.length,
         };
     }
@@ -180,13 +199,13 @@ export class TableService {
         resId: Types.ObjectId,
         tableId: Types.ObjectId,
         role: RestaurantRole,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<TableDetailOwnerResponseDto | TableDetailStaffResponseDto> {
         const cacheKey = `${CACHE_TABLE_PREFIX}${tableId.toString()}`;
-        const cached = await this.redis.get(cacheKey);
+        const cached = await this.redisConnection.client.get(cacheKey);
 
-        let table: TableDocument | null = null;
+        let table: TableLookup | null = null;
         if (cached) {
-            table = JSON.parse(cached) as TableDocument;
+            table = JSON.parse(cached) as CachedTable;
             const tableRestaurantId = ObjectIdUtil.toObjectId(
                 table.restaurant_id,
                 "restaurant_id",
@@ -203,7 +222,7 @@ export class TableService {
         if (!table) {
             table = await this.getTableOrThrow(resId, tableId);
 
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 cacheKey,
                 JSON.stringify(table),
                 "EX",
@@ -211,14 +230,14 @@ export class TableService {
             );
         }
 
-        return this.serializeDetailRow(table, role);
+        return toTableDetailResponse(table, role === "owner" || role === "admin");
     }
 
     async updateTable(
         resId: Types.ObjectId,
         tableId: Types.ObjectId,
         payload: UpdateTableDto,
-    ): Promise<{ updated: boolean; table: Record<string, unknown> }> {
+    ): Promise<UpdateTableResponseDto> {
         await this.checkWriteRateLimit(resId);
 
         const table = await this.getTableOrThrow(resId, tableId);
@@ -291,11 +310,11 @@ export class TableService {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${oldQr}`);
         }
 
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
         return {
             updated: true,
-            table: this.toPlainObject(updated),
+            table: toTableResponse(updated),
         };
     }
 
@@ -303,10 +322,7 @@ export class TableService {
         resId: Types.ObjectId,
         tableId: Types.ObjectId,
         payload: UpdateTableStatusDto,
-    ): Promise<{
-        unchanged: boolean;
-        table?: Record<string, unknown>;
-    }> {
+    ): Promise<UpdateTableStatusResponseDto> {
         await this.checkWriteRateLimit(resId);
         const { status: targetStatus } = payload;
 
@@ -358,24 +374,18 @@ export class TableService {
         if (table.qr_code) {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${table.qr_code}`);
         }
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
         return {
             unchanged: false,
-            table: ObjectUtil.pick(updated, [
-                "id",
-                "restaurant_id",
-                "table_number",
-                "status",
-                "updated_at"
-            ]),
+            table: toTableStatusResponse(updated),
         };
     }
 
     async toggleTableActive(
         resId: Types.ObjectId,
         tableId: Types.ObjectId,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<ToggleTableActiveResponseDto> {
         await this.checkWriteRateLimit(resId);
 
         const table = await this.getTableOrThrow(resId, tableId);
@@ -413,21 +423,15 @@ export class TableService {
         if (table.qr_code) {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${table.qr_code}`);
         }
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
-        return ObjectUtil.pick(updated, [
-            "id",
-            "restaurant_id",
-            "table_number",
-            "is_active",
-            "updated_at"
-        ]);
+        return toTableActiveResponse(updated);
     }
 
     async regenerateQrCode(
         resId: Types.ObjectId,
         tableId: Types.ObjectId,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<RegenerateTableQrResponseDto> {
         await this.checkQrRateLimit(resId);
 
         const table = await this.getTableOrThrow(resId, tableId);
@@ -449,7 +453,7 @@ export class TableService {
         }
 
         
-        if (oldQr) await this.redis.del(`${CACHE_TABLE_QR_PREFIX}${oldQr}`);
+        if (oldQr) await this.redisConnection.client.del(`${CACHE_TABLE_QR_PREFIX}${oldQr}`);
         
         const qrCache: ITableQrCache = {
             table_id: updated._id.toString(),
@@ -461,30 +465,26 @@ export class TableService {
             is_active: updated.is_active,
         };
 
-        await this.redis.set(
+        await this.redisConnection.client.set(
             `${CACHE_TABLE_QR_PREFIX}${newQr}`,
             JSON.stringify(qrCache),
             "EX",
             CACHE_TABLE_QR_TTL_SECONDS,
         );
 
-        await this.redis.del(
+        await this.redisConnection.client.del(
             `${CACHE_TABLE_PREFIX}${tableId.toString()}`,
             `${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`,
         );
 
-        return {
-            table_id: updated._id.toString(),
-            qr_code: newQr,
-            updated_at: updated.updated_at,
-        };
+        return toTableQrResponse(updated, newQr);
     }
 
     async scanPublicByQrCode(
         qrCode: string,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<PublicTableScanResponseDto> {
         const qrKey = `${CACHE_TABLE_QR_PREFIX}${qrCode}`;
-        const cached = await this.redis.get(qrKey);
+        const cached = await this.redisConnection.client.get(qrKey);
 
         let qrTable: ITableQrCache | null = null;
         if (cached) {
@@ -510,7 +510,7 @@ export class TableService {
                 is_active: table.is_active,
             };
 
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 qrKey,
                 JSON.stringify(qrTable),
                 "EX",
@@ -538,15 +538,7 @@ export class TableService {
             );
         }
 
-        return {
-            table_id: qrTable.table_id,
-            table_number: qrTable.table_number,
-            name: qrTable.name,
-            capacity: qrTable.capacity,
-            status: qrTable.status,
-            restaurant: ObjectUtil.omit(restaurant, ['owner_id', 'settings', "__v"], ["created_at", "updated_at"]),
-            menu_url: `/public/restaurants/${restaurant.slug}/menu`,
-        };
+        return toPublicTableResponse(qrTable, restaurant);
     }
 
     async deleteTable(
@@ -593,7 +585,7 @@ export class TableService {
         if (table.qr_code) {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${table.qr_code}`);
         }
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
         return { message: `Deleted table ${table.table_number}` };
     }
@@ -601,7 +593,7 @@ export class TableService {
     private async getTableOrThrow(
         resId: Types.ObjectId,
         tableId: Types.ObjectId,
-    ): Promise<TableDocument> {
+    ): Promise<TableReadModel> {
         const table = await this.tableRepository.findByIdInRestaurant(resId, tableId);
         if (!table) {
             throw new NotFoundException(
@@ -612,75 +604,6 @@ export class TableService {
         }
 
         return table;
-    }
-
-    private serializeListRow(
-        table: TableDocument,
-        role: RestaurantRole,
-    ): Record<string, unknown> {
-        const row = this.toPlainObject(table);
-        const isPrivileged = role === "owner" || role === "admin";
-
-        return {
-            id: this.readEntityId(row),
-            table_number: row.table_number,
-            name: row.name,
-            capacity: row.capacity,
-            status: row.status,
-            is_active: row.is_active,
-            has_qr: Boolean(row.qr_code),
-            ...(isPrivileged ? { notes: row.notes } : {}),
-        };
-    }
-
-    private serializeDetailRow(
-        table: TableDocument,
-        role: RestaurantRole,
-    ): Record<string, unknown> {
-        const row = this.toPlainObject(table);
-        const isPrivileged = role === "owner" || role === "admin";
-
-        if (isPrivileged) {
-            return {
-                id: this.readEntityId(row),
-                restaurant_id: ObjectIdUtil.toObjectId(row.restaurant_id, "restaurant_id").toString(),
-                table_number: row.table_number,
-                name: row.name,
-                capacity: row.capacity,
-                status: row.status,
-                is_active: row.is_active,
-                qr_code: row.qr_code,
-                notes: row.notes,
-                created_at: row.created_at,
-                updated_at: row.updated_at,
-            };
-        }
-
-        return {
-            id: this.readEntityId(row),
-            restaurant_id: ObjectIdUtil.toObjectId(row.restaurant_id, "restaurant_id").toString(),
-            table_number: row.table_number,
-            name: row.name,
-            capacity: row.capacity,
-            status: row.status,
-            is_active: row.is_active,
-            has_qr: Boolean(row.qr_code),
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-        };
-    }
-
-    private toPlainObject(entity: any): Record<string, any> {
-        if (entity && typeof entity.toObject === "function") {
-            return entity.toObject();
-        }
-        return { ...entity };
-    }
-
-    private readEntityId(entity: Record<string, any>): string {
-        if (entity.id) return String(entity.id);
-        if (entity._id) return String(entity._id);
-        return "";
     }
 
     private async checkWriteRateLimit(restaurantId: Types.ObjectId): Promise<void> {
@@ -707,9 +630,9 @@ export class TableService {
         ttlSeconds: number,
         message: string,
     ): Promise<void> {
-        const count = await this.redis.incr(key);
+        const count = await this.redisConnection.client.incr(key);
         if (count === 1) {
-            await this.redis.expire(key, ttlSeconds);
+            await this.redisConnection.client.expire(key, ttlSeconds);
         }
 
         if (count > limit) {

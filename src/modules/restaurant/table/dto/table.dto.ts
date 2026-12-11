@@ -1,3 +1,4 @@
+import { RestaurantDocumentResponseDto } from '../../dto/restaurant.dto';
 import {
     ApiProperty,
     ApiPropertyOptional,
@@ -146,7 +147,7 @@ export class UpdateTableStatusDto {
 
 export class TablePersistedResponseDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9401", description: "ObjectId ban", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9001", description: "ObjectId nha hang", type: String })
     restaurant_id: string;
@@ -315,6 +316,9 @@ export class UpdateTableResponseDto {
 }
 
 export class UpdateTableStatusTableResponseDto {
+    @ApiProperty({ type: String, description: "Table id" })
+    id: string;
+
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9001", description: "ObjectId nha hang", type: String })
     restaurant_id: string;
 
@@ -349,6 +353,9 @@ export class UpdateTableStatusResponseDto {
 }
 
 export class ToggleTableActiveResponseDto {
+    @ApiProperty({ type: String, description: "Table id" })
+    id: string;
+
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9001", description: "ObjectId nha hang", type: String })
     restaurant_id: string;
 
@@ -379,13 +386,6 @@ export class RegenerateTableQrResponseDto {
     qr_code: string;
 
     @ApiProperty({
-        example: "https://api.example.com/public/tables/06d66ff8-7f8d-4df4-97b7-b04b774706f7",
-        description: "URL scan QR public",
-        type: String,
-    })
-    qr_url: string;
-
-    @ApiProperty({
         example: "2026-04-17T10:12:00.000Z",
         description: "Thoi diem cap nhat",
         type: String,
@@ -399,28 +399,10 @@ export class DeleteTableResponseDto {
     message: string;
 }
 
-export class PublicTableRestaurantSummaryDto {
-    @ApiPropertyOptional({
-        example: "664f1a2b3c4d5e6f7a8b9001",
-        description: "Id nha hang (co the khong co tuy vao cach serialize)",
-        type: String,
-    })
-    id?: string;
-
-    @ApiProperty({ example: "Bep Nha Viet", description: "Ten nha hang", type: String })
-    name: string;
-
-    @ApiProperty({ example: "bep-nha-viet", description: "Slug nha hang", type: String })
-    slug: string;
-
-    @ApiPropertyOptional({
-        example: "https://res.cloudinary.com/demo/image/upload/v1/restaurants/logo.jpg",
-        description: "Logo nha hang",
-        nullable: true,
-        type: String,
-    })
-    logo_url: string | null;
-}
+export class PublicTableRestaurantSummaryDto extends OmitType(
+    RestaurantDocumentResponseDto,
+    ['owner_id', 'settings', 'created_at', 'updated_at'] as const,
+) {}
 
 export class PublicTableScanResponseDto {
     @ApiProperty({ example: "664f1a2b3c4d5e6f7a8b9401", description: "Table id", type: String })

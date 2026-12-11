@@ -532,7 +532,7 @@ export class OrderItemSnapshotResponseDto {
         description: "ObjectId item trong mang items",
         type: String,
     })
-    _id?: string;
+    id?: string;
 
     @ApiProperty({
         example: "664f1a2b3c4d5e6f7a8b9201",
@@ -602,19 +602,14 @@ export class OrderItemSnapshotResponseDto {
 }
 
 export class OrderPersistedResponseDto {
-    @ApiPropertyOptional({
-        example: "664f1a2b3c4d5e6f7a8b9501",
-        description: "Id derive tu _id neu du lieu duoc serialize co virtual",
-        type: String,
-    })
-    id?: string;
+
 
     @ApiProperty({
         example: "664f1a2b3c4d5e6f7a8b9501",
         description: "ObjectId don hang",
         type: String,
     })
-    _id: string;
+    id: string;
 
     @ApiProperty({
         example: "20260417-0001",
@@ -851,13 +846,6 @@ export class OrderListItemResponseDto {
     id: string;
 
     @ApiProperty({
-        example: "664f1a2b3c4d5e6f7a8b9501",
-        description: "ObjectId goc cua don",
-        type: String,
-    })
-    _id: string;
-
-    @ApiProperty({
         example: "20260417-0001",
         description: "Ma don",
         type: String,
@@ -988,7 +976,7 @@ export class ActiveOrderByTableResponseDto {
 
 export class OrderItemAddedResponseDto extends OmitType(
     OrderItemSnapshotResponseDto,
-    ["_id", "updated_at"] as const,
+    ["id", "updated_at"] as const,
 ) {}
 
 export class AddOrderItemsResponseDto {

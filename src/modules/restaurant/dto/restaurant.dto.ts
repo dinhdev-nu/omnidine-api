@@ -669,13 +669,15 @@ export class RestaurantSettingsResponseDto {
     max_advance_booking_days?: number;
 }
 
+export class OperatingHoursResponseDto extends PartialType(OperatingHours) {}
+
 export class RestaurantDocumentResponseDto {
     @ApiProperty({
         example: '664f1a2b3c4d5e6f7a8b9c0d',
         description: "ID nhà hàng",
         type: String,
     })
-    _id: string;
+    id: string;
 
     @ApiProperty({
         example: '664f1a2b3c4d5e6f7a8b9c0a',
@@ -825,10 +827,10 @@ export class RestaurantDocumentResponseDto {
     website: string | null;
 
     @ApiProperty({
-        type: () => OperatingHours,
+        type: () => OperatingHoursResponseDto,
         description: "Giờ hoạt động theo ngày",
     })
-    operating_hours: OperatingHours;
+    operating_hours: OperatingHoursResponseDto;
 
     @ApiProperty({
         example: 'Asia/Ho_Chi_Minh',
@@ -916,7 +918,7 @@ export class RestaurantPublicDetailResponseDto extends OmitType(
 
 export class RestaurantOwnerListItemDto {
     @ApiProperty({ example: '664f1a2b3c4d5e6f7a8b9c0d', description: "ID nhà hàng", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: 'Bep Nha Viet', description: "Tên nhà hàng", type: String })
     name: string;
@@ -974,7 +976,7 @@ export class OwnerRestaurantListResponseDto {
 
 export class PublicRestaurantSearchItemDto {
     @ApiProperty({ example: '664f1a2b3c4d5e6f7a8b9c0d', description: "ID nhà hàng", type: String })
-    _id: string;
+    id: string;
 
     @ApiProperty({ example: 'Bep Nha Viet', description: "Tên nhà hàng", type: String })
     name: string;
@@ -1048,8 +1050,8 @@ export class PublicRestaurantSearchItemDto {
     })
     phone: string | null;
 
-    @ApiProperty({ type: () => OperatingHours, description: "Giờ mở cửa theo ngày" })
-    operating_hours: OperatingHours;
+    @ApiProperty({ type: () => OperatingHoursResponseDto, description: "Giờ mở cửa theo ngày" })
+    operating_hours: OperatingHoursResponseDto;
 
     @ApiProperty({
         example: true,

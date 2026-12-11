@@ -32,15 +32,10 @@ import { Request } from "express";
 import { Types } from "mongoose";
 import { RESTAURANT_ROLE, RestaurantRole } from "src/common/constants/restaurant-role.constant";
 import { ROLE } from "src/common/constants/role.constant";
-import {
-    CurrentUser,
-    RequireRestaurant,
-    RestaurantRoles,
-    Roles,
-} from "src/common/decorators";
+import { CurrentUser, RequireRestaurant, RestaurantRoles, Roles } from 'src/common/decorators';
 import { RESTAURANT_ROLE_INJECT } from "src/common/guards/restaurant-auth.guard";
-import { ParseObjectIdPipe } from "src/common/pipes/parse-id.pipe";
-import { AccessTokenPayload } from "src/modules/auth/auth.service";
+import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
+import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import { CreateStaffDto } from "./dto/create-staff.dto";
 import {
     CreateStaffPayloadDto,
@@ -111,7 +106,7 @@ export class StaffController {
     @Post()
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async createStaff(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Body() payload: CreateStaffPayloadDto,
     ) {
         const dto: CreateStaffDto = {
@@ -158,7 +153,7 @@ export class StaffController {
     @Get()
     @RequireRestaurant()
     async listStaffs(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Query() query: ListStaffQuery,
     ) {
         return this.staffService.listStaffs(restaurantId, query);
@@ -197,8 +192,8 @@ export class StaffController {
     @Get(":staff_id")
     @RequireRestaurant()
     async getStaffDetail(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("staff_id", ParseObjectIdPipe) staffId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
         @CurrentUser() user: AccessTokenPayload,
         @Req() req: Request,
     ) {
@@ -238,8 +233,8 @@ export class StaffController {
     @Patch(":staff_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async updateStaffInfo(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("staff_id", ParseObjectIdPipe) staffId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
         @Body() dto: UpdateStaffDto,
     ) {
         return this.staffService.updateStaffInfo(restaurantId, staffId, dto);
@@ -275,8 +270,8 @@ export class StaffController {
     @Patch(":staff_id/status")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async updateStaffStatus(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("staff_id", ParseObjectIdPipe) staffId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
         @Body() dto: UpdateStaffStatusDto,
     ) {
         return this.staffService.updateStaffStatus(restaurantId, staffId, dto);
@@ -313,8 +308,8 @@ export class StaffController {
     @Patch(":staff_id/link-account")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async linkStaffAccount(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("staff_id", ParseObjectIdPipe) staffId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
         @Body() dto: UpdateStaffLinkAccountDto,
     ) {
         return this.staffService.linkAccount(
@@ -354,8 +349,8 @@ export class StaffController {
     @Patch(":staff_id/permissions")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async updateStaffPermissions(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("staff_id", ParseObjectIdPipe) staffId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
         @Body() dto: UpdateStaffPermissionsDto,
     ) {
         return this.staffService.updatePermissions(restaurantId, staffId, dto);
@@ -391,8 +386,8 @@ export class StaffController {
     @Put(":staff_id/avatar")
     @RequireRestaurant()
     async updateStaffAvatar(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("staff_id", ParseObjectIdPipe) staffId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
         @CurrentUser() user: AccessTokenPayload,
         @Body() dto: UpdateStaffAvatarDto,
         @Req() req: Request,
@@ -441,8 +436,8 @@ export class StaffController {
     @Delete(":staff_id")
     @RestaurantRoles(RESTAURANT_ROLE.OWNER)
     async softDeleteStaff(
-        @Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-        @Param("staff_id", ParseObjectIdPipe) staffId: Types.ObjectId,
+        @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+        @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
     ) {
         return this.staffService.softDeleteStaff(restaurantId, staffId);
     }

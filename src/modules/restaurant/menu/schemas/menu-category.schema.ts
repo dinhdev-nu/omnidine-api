@@ -1,3 +1,4 @@
+import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
@@ -6,13 +7,6 @@ export type MenuCategoryDocument = HydratedDocument<MenuCategory>;
 @Schema({
   collection: 'menu_categories',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  toJSON: {
-    virtuals: true,
-    transform: (_doc, ret: any) => {
-      delete ret.__v;
-      return ret;
-    },
-  },
 })
 export class MenuCategory {
   @Prop({
@@ -62,8 +56,11 @@ export class MenuCategory {
   })
   is_active: boolean;
 
+  declare created_at: Date;
+  declare updated_at: Date;
 }
 
 export const MenuCategorySchema = SchemaFactory.createForClass(MenuCategory);
 
 MenuCategorySchema.index({ restaurant_id: 1, is_active: 1, sort_order: 1 });
+export type MenuCategoryReadModel = MongoReadModel<MenuCategory>;

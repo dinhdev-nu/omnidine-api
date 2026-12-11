@@ -1,0 +1,110 @@
+name: omnidine-local
+
+services:
+  mongo-demo:
+    image: mongo:8.0.17
+    profiles: [demo]
+    command: [mongod, --replSet, omnidine-demo, --bind_ip_all]
+    ports:
+      - '127.0.0.1:27117:27017'
+    volumes:
+      - mongo-demo-data:/data/db
+    healthcheck:
+      test:
+        [
+          CMD,
+          mongosh,
+          --quiet,
+          --eval,
+          'quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mongo-test:
+    image: mongo:8.0.17
+    profiles: [test]
+    command: [mongod, --replSet, omnidine-test, --bind_ip_all]
+    ports:
+      - '127.0.0.1:27118:27017'
+    volumes:
+      - mongo-test-data:/data/db
+    healthcheck:
+      test:
+        [
+          CMD,
+          mongosh,
+          --quiet,
+          --eval,
+          'quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-demo:
+    image: redis:7.4.7-alpine
+    profiles: [demo]
+    command:
+      [
+        redis-server,
+        --appendonly,
+        'yes',
+        --databases,
+        '1',
+        --dbfilename,
+        omnidine-demo.rdb,
+      ]
+    ports:
+      - '127.0.0.1:16379:6379'
+    volumes:
+      - redis-demo-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-test:
+    image: redis:7.4.7-alpine
+    profiles: [test]
+    command:
+      [
+        redis-server,
+        --appendonly,
+        'yes',
+        --databases,
+        '1',
+        --dbfilename,
+        omnidine-test.rdb,
+      ]
+    ports:
+      - '127.0.0.1:16380:6379'
+    volumes:
+      - redis-test-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit-demo:
+    image: axllent/mailpit:v1.27.4
+    profiles: [demo]
+    ports:
+      - '127.0.0.1:11025:1025'
+      - '127.0.0.1:18025:8025'
+
+  mailpit-test:
+    image: axllent/mailpit:v1.27.4
+    profiles: [test]
+    ports:
+      - '127.0.0.1:11026:1025'
+      - '127.0.0.1:18026:8025'
+
+volumes:
+  mongo-demo-data:
+  mongo-test-data:
+  redis-demo-data:
+  redis-test-data:

@@ -6,10 +6,11 @@ import {
   Query,
   UploadedFile,
   UploadedFiles,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { UploadService } from './upload.service';
-import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { BoundedMultipartInterceptor } from 'src/infrastructure/http/interceptors/bounded-multipart.interceptor';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -25,6 +26,7 @@ import { swWrap } from 'src/common/swagger/api-response.util';
 import { FileSizeValidationPipe } from 'src/common/pipes/file-size.pipe';
 import { FileTypeValidationPipe } from 'src/common/pipes/file-type.pipe';
 import { CurrentUser } from 'src/common/decorators';
+import { UploadEnabledGuard } from './guards/upload-enabled.guard';
 
 const uploadedFileSchema = {
   type: 'object',
@@ -47,6 +49,7 @@ const uploadedFileSchema = {
 @ApiTags('upload')
 @ApiBearerAuth()
 @Controller('upload')
+@UseGuards(UploadEnabledGuard)
 export class UploadController {
   constructor(private readonly uploadService: UploadService) {}
 
@@ -69,15 +72,11 @@ export class UploadController {
   @ApiBadRequestResponse({ description: 'Invalid file or upload failed' })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @Post('single')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(BoundedMultipartInterceptor('file'))
   async uploadSingle(
     @UploadedFile(
       new FileSizeValidationPipe(5),
-      new FileTypeValidationPipe([
-        'image/jpeg',
-        'image/png',
-        'application/pdf',
-      ]),
+      new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     file: Express.Multer.File,
     @CurrentUser('sub') userId: string,
@@ -102,23 +101,16 @@ export class UploadController {
   })
   @ApiOkResponse({
     description: 'All files uploaded successfully',
-    schema: swWrap(
-      { type: 'array', items: uploadedFileSchema },
-      'Files uploaded successfully',
-    ),
+    schema: swWrap({ type: 'array', items: uploadedFileSchema }, 'Files uploaded successfully'),
   })
   @ApiBadRequestResponse({ description: 'One or more files failed to upload' })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @Post('multiple')
-  @UseInterceptors(FilesInterceptor('files', 10))
+  @UseInterceptors(BoundedMultipartInterceptor('files', 10, true))
   async uploadMultiple(
     @UploadedFiles(
       new FileSizeValidationPipe(5),
-      new FileTypeValidationPipe([
-        'image/jpeg',
-        'image/png',
-        'application/pdf',
-      ]),
+      new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     files: Express.Multer.File[],
     @CurrentUser('sub') userId: string,
@@ -156,16 +148,12 @@ export class UploadController {
   })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @Post('replace')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['imgUrl']))
   async replaceFile(
     @Body('imgUrl') imgUrl: string,
     @UploadedFile(
       new FileSizeValidationPipe(5),
-      new FileTypeValidationPipe([
-        'image/jpeg',
-        'image/png',
-        'application/pdf',
-      ]),
+      new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     file: Express.Multer.File,
     @CurrentUser('sub') userId: string,

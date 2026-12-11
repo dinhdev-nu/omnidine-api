@@ -1,5 +1,4 @@
 import { Injectable, PipeTransform } from "@nestjs/common";
-import { callbackPromise } from "nodemailer/lib/shared";
 import { SlugUtil } from "../utils/slug.util";
 import { BadRequestException } from "../exceptions";
 import { ERROR_CODE } from "../constants/error-code.constant";
