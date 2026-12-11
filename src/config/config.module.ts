@@ -10,7 +10,7 @@ import { AppConfigService } from "./config.service";
     imports: [
         ConfigModule.forRoot({
             isGlobal: true,
-            envFilePath: `.env`,
+            envFilePath: process.env.OMNIDINE_ENV_FILE ?? '.env',
             validate, // Validate env raw and convert to class instance
             load: [ 
                 appConfig, clientConfig, corsConfig, mailConfig,

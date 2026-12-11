@@ -7,6 +7,7 @@ export const CloudinaryProvider: Provider = {
   provide: INJECTION_TOKEN.CLOUDINARY,
   inject: [AppConfigService],
   useFactory: (config: AppConfigService) => {
+    if (!config.upload.enabled) return cloudinary;
     cloudinary.config({
       cloud_name: config.upload.cloudinaryName,
       api_key: config.upload.cloudinaryApiKey,

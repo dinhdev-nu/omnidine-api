@@ -5,6 +5,7 @@ import { MulterModule } from '@nestjs/platform-express';
 import { AppConfigService } from 'src/config/config.service';
 import { multerConfig } from './config/multer.config';
 import { CloudinaryProvider } from './providers/cloudinary.provider';
+import { UploadEnabledGuard } from './guards/upload-enabled.guard';
 
 @Module({
   imports: [
@@ -14,6 +15,6 @@ import { CloudinaryProvider } from './providers/cloudinary.provider';
     }),
   ],
   controllers: [UploadController],
-  providers: [UploadService, CloudinaryProvider],
+  providers: [UploadService, UploadEnabledGuard, CloudinaryProvider],
 })
 export class UploadModule {}

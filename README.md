@@ -1,3 +1,54 @@
+## Môi trường local/demo/test — B1
+
+Đặc tả MVP và cấu trúc đích nằm trong [bộ tài liệu hệ thống](../docs/README.md). Các mô tả legacy phía sau chưa thay thế đặc tả MVP.
+
+Dùng Node.js 22.20.0, pnpm 10.10.0 và Docker Desktop chạy Linux containers. Cài theo lockfile; local không cần SendGrid/Cloudinary. Giữ nguyên `.env` đang có. `env:setup` tạo hai profile với secret ngẫu nhiên ngoài repository và từ chối ghi đè file đã tồn tại.
+
+```powershell
+pnpm install --frozen-lockfile
+$localEnvDir = Join-Path $env:USERPROFILE '.codex/environments/omnidine'
+pnpm env:setup --output-dir $localEnvDir
+pnpm env:up
+pnpm env:init --profile demo --env-file "$localEnvDir/demo.env"
+pnpm env:init --profile test --env-file "$localEnvDir/test.env"
+pnpm env:check --profile demo --env-file "$localEnvDir/demo.env"
+pnpm env:check --profile test --env-file "$localEnvDir/test.env"
+pnpm env:start --profile demo --env-file "$localEnvDir/demo.env"
+```
+
+API demo: `http://localhost:3000`, Swagger hiện tại `/api-docs`, liveness `/health`. `env:check` xác thực dependency riêng; readiness API và refactor bootstrap thuộc B2. Lệnh local bắt buộc inbox email và tắt upload, chọn env file tường minh và không fallback `.env`. Log, cache kiểm thử và upload local nằm trong Codex ngoài repository.
+
+| Dependency | Demo | Test |
+| --- | --- | --- |
+| Mongo replica set | `127.0.0.1:27117`, `omnidine-demo`, DB `omnidine_demo` | `127.0.0.1:27118`, `omnidine-test`, DB `omnidine_test` |
+| Redis riêng | `127.0.0.1:16379`, DB 0 | `127.0.0.1:16380`, DB 0 |
+| SMTP Mailpit | `127.0.0.1:11025` | `127.0.0.1:11026` |
+| Inbox UI | `http://127.0.0.1:18025` | `http://127.0.0.1:18026` |
+
+Compose chỉ bind loopback, dùng project `omnidine-local` và volume riêng. Init replica set là idempotent, không force/reconfigure cấu hình khác. URI dùng `directConnection=true` để API trên host kết nối replica set trong Compose. Redis/BullMQ demo và test dùng instance riêng.
+
+```powershell
+pnpm exec tsc --noEmit --incremental false
+pnpm exec tsc --project tsconfig.scripts.json --noEmit
+pnpm exec jest --runInBand --cacheDirectory "$localEnvDir/runtime/test/jest-cache"
+pnpm test:environment --profile test --env-file "$localEnvDir/test.env"
+```
+
+Jest mặc định chạy test không cần dependency thật. Suite environment riêng kiểm transaction commit/rollback, Redis TTL và SMTP delivery tới inbox rồi dọn dữ liệu của bài kiểm tra. Kết quả này chưa thay thế nghiệm thu nghiệp vụ Auth/Orders/Payments.
+
+Reset chỉ dùng sau khi dừng API/worker của profile đó. Script xác thực đúng DB/replica set và Redis instance trước khi xóa DB + Redis DB 0; từ chối production, remote và target khác. Không có lệnh xóa volume hoặc reset `.env` cũ.
+
+```powershell
+pnpm env:reset --profile test --env-file "$localEnvDir/test.env" --confirm omnidine_test
+# Chỉ khi thật sự cần xóa dữ liệu demo:
+pnpm env:reset --profile demo --env-file "$localEnvDir/demo.env" --confirm omnidine_demo
+pnpm env:stop
+```
+
+B1 chưa seed schema nghiệp vụ đích; schema/index/fixture tăng dần cùng feature từ B2. Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật; upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
+
+---
+
 <div align="center">
 
 # Multi-Restaurant Manager

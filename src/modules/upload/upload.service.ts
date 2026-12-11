@@ -1,4 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { AppConfigService } from 'src/config/config.service';
 import { INJECTION_TOKEN } from 'src/common/constants/injection-token.constant';
 import { UploadResponseDto } from './dto/upload-response.dto';
 import { UploadApiResponse } from 'cloudinary';
@@ -18,6 +23,8 @@ const RATE_LIMIT_MAX_UPLOADS = 100;
 @Injectable()
 export class UploadService {
   constructor(
+    private readonly config: AppConfigService,
+
     @Inject(INJECTION_TOKEN.CLOUDINARY)
     private readonly cloudinary: typeof import('cloudinary').v2,
 
@@ -29,6 +36,7 @@ export class UploadService {
     file: Express.Multer.File,
     userId: string,
   ): Promise<UploadResponseDto> {
+    this.assertEnabled();
     // Rate limit
     const uploadKey = `${RATE_LIMIT_UPLOAD_KEY_PREFIX}${userId}`;
     const currentUploads = await this.redis.incr(uploadKey);
@@ -71,6 +79,7 @@ export class UploadService {
     files: Express.Multer.File[],
     userId: string,
   ): Promise<UploadResponseDto[]> {
+    this.assertEnabled();
     // Rate limit for multiple uploads
     const multiUploadKey = `${RATE_LIMIT_UPLOAD_MULTI_KEY_PREFIX}${userId}`;
     const currentMultiUploads = await this.redis.incr(multiUploadKey);
@@ -107,6 +116,7 @@ export class UploadService {
     newFile: Express.Multer.File,
     userId: string,
   ): Promise<UploadResponseDto> {
+    this.assertEnabled();
     // Race limit for replace uploads
     const uploadKey = `${RATE_LIMIT_UPLOAD_REPLACE_KEY_PREFIX}${userId}`;
     const currentUploads = await this.redis.incr(uploadKey);
@@ -132,6 +142,7 @@ export class UploadService {
   }
 
   async delete(imgUrl: string): Promise<void> {
+    this.assertEnabled();
     let publicId = imgUrl.split('/').slice(-1)[0].split('.')[0];
     publicId = `multi-restaurant-manager/uploads/${publicId}`;
     try {
@@ -141,6 +152,12 @@ export class UploadService {
         ERROR_CODE.DELETE_ERROR,
         'Failed to delete file',
       );
+    }
+  }
+
+  private assertEnabled(): void {
+    if (!this.config.upload.enabled) {
+      throw new ServiceUnavailableException('Image uploads are disabled');
     }
   }
 }

@@ -1,0 +1,89 @@
+import { spawn } from 'node:child_process';
+import { isAbsolute, join, resolve } from 'node:path';
+import { externalEnvironmentDirectory } from './environment-storage';
+import {
+  loadLocalEnvironment,
+  parseLocalArguments,
+  reportCommandFailure,
+} from './local-environment';
+
+export async function runLocal(
+  argv: readonly string[],
+  testEnvironment = false,
+): Promise<void> {
+  const options = parseLocalArguments(argv);
+  if (testEnvironment && options.profile !== 'test')
+    throw new Error('Environment tests require the test profile.');
+  const environment = await loadLocalEnvironment(options);
+  if (
+    environment.values.EMAIL_TRANSPORT !== 'inbox' ||
+    environment.values.UPLOAD_ENABLED !== 'false'
+  ) {
+    throw new Error(
+      'Local demo/test commands require EMAIL_TRANSPORT=inbox and UPLOAD_ENABLED=false.',
+    );
+  }
+  const outputDirectory = environment.values.OMNIDINE_OUTPUT_DIR;
+  if (!outputDirectory || !isAbsolute(outputDirectory))
+    throw new Error(
+      'OMNIDINE_OUTPUT_DIR must be an absolute directory outside the repository.',
+    );
+  const actualOutput = await externalEnvironmentDirectory(outputDirectory);
+  const logDirectory = await externalEnvironmentDirectory(
+    join(actualOutput, 'logs'),
+  );
+  const uploadDirectory = await externalEnvironmentDirectory(
+    join(actualOutput, 'uploads'),
+  );
+  const cacheDirectory = await externalEnvironmentDirectory(
+    join(actualOutput, 'jest-cache'),
+  );
+  const args = testEnvironment
+    ? [
+        require.resolve('jest/bin/jest'),
+        '--config',
+        'test/jest-environment.json',
+        '--runInBand',
+        '--cacheDirectory',
+        cacheDirectory,
+      ]
+    : [
+        '-r',
+        'ts-node/register',
+        '-r',
+        'tsconfig-paths/register',
+        'src/main.ts',
+      ];
+  const child = spawn(process.execPath, args, {
+    cwd: resolve(__dirname, '..'),
+    env: {
+      ...process.env,
+      ...environment.values,
+      LOG_DIR: logDirectory,
+      UPLOAD_DESTINATION: uploadDirectory,
+      OMNIDINE_ENV_FILE: environment.envFile,
+    },
+    stdio: 'inherit',
+    shell: false,
+  });
+  const forwardSignal = (): void => {
+    child.kill('SIGTERM');
+  };
+  process.once('SIGINT', forwardSignal);
+  process.once('SIGTERM', forwardSignal);
+  try {
+    const exitCode = await new Promise<number>((resolveExit, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code, signal) =>
+        resolveExit(code ?? (signal ? 1 : 0)),
+      );
+    });
+    process.exitCode = exitCode;
+  } finally {
+    process.removeListener('SIGINT', forwardSignal);
+    process.removeListener('SIGTERM', forwardSignal);
+  }
+}
+
+if (require.main === module)
+  void runLocal(process.argv.slice(2)).catch(reportCommandFailure);

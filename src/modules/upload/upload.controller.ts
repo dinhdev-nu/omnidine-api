@@ -6,6 +6,7 @@ import {
   Query,
   UploadedFile,
   UploadedFiles,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { UploadService } from './upload.service';
@@ -25,6 +26,7 @@ import { swWrap } from 'src/common/swagger/api-response.util';
 import { FileSizeValidationPipe } from 'src/common/pipes/file-size.pipe';
 import { FileTypeValidationPipe } from 'src/common/pipes/file-type.pipe';
 import { CurrentUser } from 'src/common/decorators';
+import { UploadEnabledGuard } from './guards/upload-enabled.guard';
 
 const uploadedFileSchema = {
   type: 'object',
@@ -47,6 +49,7 @@ const uploadedFileSchema = {
 @ApiTags('upload')
 @ApiBearerAuth()
 @Controller('upload')
+@UseGuards(UploadEnabledGuard)
 export class UploadController {
   constructor(private readonly uploadService: UploadService) {}
 

@@ -67,5 +67,4 @@ docs.txt
 # Local code quality audit reports
 /audit/
 
-# Local tests
-/test/
+# Tests and fixtures are versioned to make development checks reproducible.

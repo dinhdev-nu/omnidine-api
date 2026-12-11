@@ -36,7 +36,7 @@ async function bootstrap() {
     },
   });
 
-  await app.listen(config.app.port);
+  await app.listen(config.app.port, config.app.host);
   console.log(`Application is running on: ${await app.getUrl()}`);
 }
 
