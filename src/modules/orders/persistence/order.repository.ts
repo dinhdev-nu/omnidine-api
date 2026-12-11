@@ -5,7 +5,6 @@ import { Model, Types } from 'mongoose';
 import type { ClientSession } from 'mongoose';
 import { ORDER_STATUS } from '../order.constants';
 import { Order } from './order.schema';
-import type { OrderInsert } from './order.schema';
 
 @Injectable()
 export class OrderRepository implements OnModuleInit {
@@ -24,9 +23,5 @@ export class OrderRepository implements OnModuleInit {
       .session(session)
       .exec();
     return order !== null;
-  }
-
-  async create(input: OrderInsert, session: ClientSession): Promise<void> {
-    await this.orders.create([input], { session });
   }
 }

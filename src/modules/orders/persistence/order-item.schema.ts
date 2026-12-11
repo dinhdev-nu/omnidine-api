@@ -85,9 +85,3 @@ export class OrderItem {
 }
 
 export const OrderItemSchema = SchemaFactory.createForClass(OrderItem);
-
-export type OrderItemInsert = Pick<
-  OrderItem,
-  'menu_item_id' | 'item_name' | 'unit_price' | 'quantity' | 'total_price'
-> &
-  Partial<Omit<OrderItem, 'updated_at'>>;

@@ -19,7 +19,7 @@ import type {
 } from '../order.constants';
 import { rateUnits } from '../domain/order-totals';
 import { OrderItemSchema } from './order-item.schema';
-import type { OrderItem, OrderItemInsert } from './order-item.schema';
+import type { OrderItem } from './order-item.schema';
 
 interface TableSnapshot {
   table_number: string;
@@ -281,22 +281,3 @@ OrderSchema.index(
 OrderSchema.index({ restaurant_id: 1, created_at: -1, _id: -1 });
 OrderSchema.index({ restaurant_id: 1, status: 1, created_at: -1 });
 OrderSchema.index({ restaurant_id: 1, cancelled_at: 1 });
-
-export type OrderRecord = Order;
-
-export type OrderInsert = Pick<
-  Order,
-  | '_id'
-  | 'restaurant_id'
-  | 'order_number'
-  | 'order_type'
-  | 'source'
-  | 'request_id'
-  | 'request_fingerprint'
-  | 'status'
-  | 'subtotal'
-  | 'total_amount'
-> &
-  Partial<Omit<Order, '_id' | '__v' | 'created_at' | 'updated_at' | 'items'>> & {
-    items: OrderItemInsert[];
-  };
