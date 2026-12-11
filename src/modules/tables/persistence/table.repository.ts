@@ -62,6 +62,14 @@ export class TableRepository implements OnModuleInit {
     return { records, total };
   }
 
+  async listActiveInRestaurant(restaurantId: Types.ObjectId): Promise<TableRecord[]> {
+    return this.tables
+      .find({ restaurant_id: restaurantId, is_active: true })
+      .sort({ table_number: 1, _id: 1 })
+      .lean<TableRecord[]>()
+      .exec();
+  }
+
   async create(
     input: {
       restaurantId: Types.ObjectId;

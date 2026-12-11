@@ -27,6 +27,10 @@ import { MenuModule } from './modules/menu/menu.module';
 import { TablesModule } from './modules/tables/tables.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { PosModule } from './modules/pos/pos.module';
+import { ReportsModule } from './modules/reports/reports.module';
+import { AdminModule } from './modules/admin/admin.module';
+import { MediaModule } from './modules/media/media.module';
 
 @Module({
   imports: [
@@ -47,6 +51,10 @@ import { PaymentsModule } from './modules/payments/payments.module';
     TablesModule,
     OrdersModule,
     PaymentsModule,
+    PosModule,
+    ReportsModule,
+    AdminModule,
+    MediaModule,
   ],
   providers: [
     CorrelationIdMiddleware,

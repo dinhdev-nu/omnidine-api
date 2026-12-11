@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import type { ClientSession, FilterQuery } from 'mongoose';
 import type { HoursSlot } from '../domain/operating-hours';
+import type { PlatformStatus } from '../restaurant.constants';
 import { Restaurant } from './restaurant.schema';
 import type { RestaurantRecord } from './restaurant.schema';
 
@@ -22,6 +23,8 @@ export interface RestaurantRecordsPage {
   records: RestaurantRecord[];
   total: number;
 }
+
+export type RestaurantImageRecord = RestaurantRecord & { logo_public_id: string | null };
 
 @Injectable()
 export class RestaurantRepository implements OnModuleInit {
@@ -70,6 +73,19 @@ export class RestaurantRepository implements OnModuleInit {
       .exec();
   }
 
+  async findOwnedWithImage(
+    id: Types.ObjectId,
+    ownerId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<RestaurantImageRecord | null> {
+    return this.restaurants
+      .findOne({ _id: id, owner_id: ownerId })
+      .select('+logo_public_id')
+      .session(session ?? null)
+      .lean<RestaurantImageRecord>()
+      .exec();
+  }
+
   async createOwned(input: {
     ownerId: Types.ObjectId;
     name: string;
@@ -103,6 +119,77 @@ export class RestaurantRepository implements OnModuleInit {
     if (archived === 'exclude') filter.deleted_at = null;
     if (archived === 'only') filter.deleted_at = { $ne: null };
     return this.list(filter, page, limit);
+  }
+
+  async listForAdmin(query: {
+    page: number;
+    limit: number;
+    platformStatus?: PlatformStatus;
+    ownerId?: Types.ObjectId;
+    search?: string;
+  }): Promise<RestaurantRecordsPage> {
+    const filter: FilterQuery<Restaurant> = {};
+    if (query.platformStatus !== undefined) filter.platform_status = query.platformStatus;
+    if (query.ownerId !== undefined) filter.owner_id = query.ownerId;
+    if (query.search) {
+      const search = query.search.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&');
+      filter.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { slug: { $regex: search, $options: 'i' } },
+      ];
+    }
+    return this.list(filter, query.page, query.limit);
+  }
+
+  async setPlatformStatusByAdmin(
+    id: Types.ObjectId,
+    status: PlatformStatus,
+    reason: string,
+    actorId: Types.ObjectId,
+    now: Date,
+  ): Promise<RestaurantRecord | null> {
+    return this.restaurants
+      .findOneAndUpdate(
+        { _id: id },
+        {
+          $set: {
+            platform_status: status,
+            platform_status_reason: reason,
+            platform_status_changed_by_user_id: actorId,
+            platform_status_changed_at: now,
+          },
+        },
+        { new: true, runValidators: true },
+      )
+      .lean<RestaurantRecord>()
+      .exec();
+  }
+
+  async replaceImageOwnedActive(
+    id: Types.ObjectId,
+    ownerId: Types.ObjectId,
+    image: {
+      expectedUrl: string | null;
+      expectedPublicId: string | null;
+      url: string;
+      publicId: string;
+    },
+    session: ClientSession,
+  ): Promise<RestaurantRecord | null> {
+    return this.restaurants
+      .findOneAndUpdate(
+        {
+          _id: id,
+          owner_id: ownerId,
+          deleted_at: null,
+          logo_url: image.expectedUrl,
+          logo_public_id: image.expectedPublicId,
+        },
+        { $set: { logo_url: image.url, logo_public_id: image.publicId } },
+        { new: true, runValidators: true, session },
+      )
+      .lean<RestaurantRecord>()
+      .exec();
   }
 
   async listWorkspaces(

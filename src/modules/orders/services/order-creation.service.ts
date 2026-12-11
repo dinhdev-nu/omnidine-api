@@ -281,6 +281,19 @@ export class OrderCreationService {
           }
         : {}),
     });
+    if (ordering.reason === 'suspended')
+      throw new ApiException(403, ERROR_CODES.FORBIDDEN, 'Restaurant is suspended.', {
+        reason: 'RESTAURANT_SUSPENDED',
+      });
+    if (ordering.reason === 'owner_closed')
+      throw new ApiException(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'Restaurant is not accepting new orders.',
+        {
+          reason: 'OWNER_CLOSED',
+        },
+      );
     if (!ordering.can_order)
       throw conflict(ordering.reason?.toUpperCase() ?? 'RECEIVING_UNAVAILABLE');
   }

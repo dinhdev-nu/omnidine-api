@@ -62,6 +62,22 @@ export class OrderRepository implements OnModuleInit {
     return order !== null;
   }
 
+  async countCancelledInPeriod(
+    restaurantId: Types.ObjectId,
+    start: Date,
+    end: Date,
+    session: ClientSession,
+  ): Promise<number> {
+    return this.orders
+      .countDocuments({
+        restaurant_id: restaurantId,
+        status: ORDER_STATUS.CANCELLED,
+        cancelled_at: { $gte: start, $lt: end },
+      })
+      .session(session)
+      .exec();
+  }
+
   async findByIdInRestaurant(
     id: Types.ObjectId,
     restaurantId: Types.ObjectId,

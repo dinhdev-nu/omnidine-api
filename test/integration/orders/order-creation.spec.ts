@@ -371,8 +371,10 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
       { accepts_orders: false },
       { method: 'PATCH', token: scenario.owner.token },
     );
-    expect((await state.pos(scenario)).status).toBe(409);
-    expect((await state.qr(scenario)).status).toBe(409);
+    for (const result of [await state.pos(scenario), await state.qr(scenario)]) {
+      expect(result.status).toBe(403);
+      expect(result.body.details).toMatchObject({ reason: 'OWNER_CLOSED' });
+    }
     await state.request(
       `/restaurants/${scenario.restaurantId}/online-orders`,
       { accepts_orders: true },
@@ -384,7 +386,12 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
         { _id: new Types.ObjectId(scenario.restaurantId) },
         { $set: { platform_status: 'suspended' } },
       );
-    expect((await state.pos(scenario)).status).toBe(409);
+    const suspended = await state.pos(scenario);
+    expect(suspended.status).toBe(403);
+    expect(suspended.body.details).toMatchObject({ reason: 'RESTAURANT_SUSPENDED' });
+    const suspendedQr = await state.qr(scenario);
+    expect(suspendedQr.status).toBe(403);
+    expect(suspendedQr.body.details).toMatchObject({ reason: 'RESTAURANT_SUSPENDED' });
     await state.db
       .collection('restaurants')
       .updateOne(

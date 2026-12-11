@@ -14,6 +14,7 @@ export type RestaurantCapability =
   | 'orders:read'
   | 'orders:discount'
   | 'payments:read'
+  | 'reports:read'
   | 'operations:access';
 
 export interface RestaurantAccessContext {

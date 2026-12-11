@@ -56,6 +56,10 @@ function requirePolicy(result: OrderPolicyResult): void {
   if (result.allowed) return;
   if (result.reason === 'FORBIDDEN')
     throw new ApiException(403, ERROR_CODES.FORBIDDEN, 'This action requires the owner.');
+  if (result.reason === 'PLATFORM_SUSPENDED')
+    throw new ApiException(403, ERROR_CODES.FORBIDDEN, 'Restaurant is suspended.', {
+      reason: 'RESTAURANT_SUSPENDED',
+    });
   if (result.reason === 'ITEM_NOT_FOUND') throw missing();
   if (result.reason === 'INVALID_QUANTITY')
     throw new ApiException(400, ERROR_CODES.VALIDATION, 'Invalid item quantity.', {
