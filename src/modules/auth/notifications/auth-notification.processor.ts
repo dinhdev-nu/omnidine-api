@@ -1,16 +1,42 @@
 import { Logger } from '@nestjs/common';
-import type { BeforeApplicationShutdown } from '@nestjs/common';
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import type { Job } from 'bullmq';
+import type { BeforeApplicationShutdown, OnApplicationBootstrap } from '@nestjs/common';
+import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
+import type { Job, Queue } from 'bullmq';
+import { AppConfigService } from 'src/config/config.service';
 import { AuthNotificationMailer } from './auth-notification-mailer';
 import { OTP_QUEUE, OTPJobName } from './auth-notification-job.types';
 
 @Processor(OTP_QUEUE, { concurrency: 5 })
-export class AuthNotificationProcessor extends WorkerHost implements BeforeApplicationShutdown {
+export class AuthNotificationProcessor
+  extends WorkerHost
+  implements OnApplicationBootstrap, BeforeApplicationShutdown
+{
   private readonly logger = new Logger(AuthNotificationProcessor.name);
 
-  constructor(private readonly mailer: AuthNotificationMailer) {
+  constructor(
+    private readonly mailer: AuthNotificationMailer,
+    @InjectQueue(OTP_QUEUE) private readonly queue: Pick<Queue, 'waitUntilReady'>,
+    private readonly config: AppConfigService,
+  ) {
     super();
+  }
+
+  async onApplicationBootstrap(): Promise<void> {
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        // Worker readiness includes its command and blocking connections, after their INFO checks.
+        Promise.all([this.queue.waitUntilReady(), this.worker.waitUntilReady()]),
+        new Promise<never>((_, reject) => {
+          deadline = setTimeout(
+            () => reject(new Error('Notification queue initialization deadline exceeded')),
+            this.config.database.connectTimeoutMs + this.config.database.redisCommandTimeoutMs,
+          );
+        }),
+      ]);
+    } finally {
+      if (deadline) clearTimeout(deadline);
+    }
   }
 
   async process(job: Job<unknown>): Promise<void> {
