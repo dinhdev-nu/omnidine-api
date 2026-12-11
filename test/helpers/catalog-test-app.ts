@@ -253,7 +253,8 @@ export async function catalogTestApp(): Promise<CatalogTestApp> {
       return order._id;
     },
     async clearIpQuotas() {
-      for (const name of ['auth-send', 'auth-login']) {
+      // Serialized cases share loopback; clear only its technical windows, including the global gate.
+      for (const name of ['global', 'auth-send', 'auth-login']) {
         const key = `omnidine:throttle:${name}:${createHash('sha256').update(`${name}:ip:127.0.0.1`).digest('hex')}`;
         await redis.client.del(key, `${key}:block`);
       }

@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
+import { AppConfigService } from 'src/config/config.service';
 import { record, string } from '../../helpers/auth-test-app';
 import { rows } from '../../helpers/catalog-test-app';
 import { orderItems, orderTestApp } from '../../helpers/order-test-app';
@@ -15,6 +16,27 @@ describe('Order HTTP contracts, tenant authorization and query boundaries', () =
   });
   afterAll(async () => {
     if (state) await state.close();
+  });
+
+  it('isolates the shared loopback quota between cases without clearing unrelated Redis counters', async () => {
+    const scenario = await state.scenario();
+    const hash = createHash('sha256').update('global:ip:127.0.0.1').digest('hex');
+    const globalKey = `omnidine:throttle:global:${hash}`;
+    const unrelatedKey = `omnidine:throttle:test-isolation:${randomUUID()}`;
+    const path = `/public/restaurants/${string(scenario.restaurant.slug)}`;
+    try {
+      const quota = state.app.get(AppConfigService).throttler;
+      await state.redis.client.set(globalKey, String(quota.limit), 'PX', quota.ttl);
+      await state.redis.client.set(unrelatedKey, '7', 'PX', quota.ttl);
+      const blocked = await state.request(path);
+      expect(blocked.status).toBe(429);
+      expect(Number(blocked.retryAfter)).toBeGreaterThan(0);
+      await state.clearIpQuotas();
+      expect((await state.request(path)).status).toBe(200);
+      expect(await state.redis.client.get(unrelatedKey)).toBe('7');
+    } finally {
+      await state.redis.client.del(globalKey, `${globalKey}:block`, unrelatedKey);
+    }
   });
 
   it('rejects invalid create payloads, request unions and client-owned state before persistence', async () => {
