@@ -54,9 +54,17 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
   async onApplicationShutdown(): Promise<void> {
     if (this.client.status === 'end') return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onEnd: (() => void) | undefined;
+    const ended = new Promise<void>((resolve) => {
+      onEnd = resolve;
+      this.client.once('end', resolve);
+    });
     try {
       await Promise.race([
-        this.client.quit(),
+        this.client
+          .quit()
+          .catch(() => this.client.disconnect())
+          .then(() => ended),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('Redis shutdown deadline exceeded')),
@@ -68,6 +76,7 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
       this.client.disconnect();
     } finally {
       if (timer) clearTimeout(timer);
+      if (onEnd) this.client.off('end', onEnd);
       this.client.disconnect();
     }
   }
