@@ -116,6 +116,70 @@ describe('Users and Auth through real HTTP, Mongo transactions, Redis and inbox'
     ).toBe(0);
   });
 
+  it.each([
+    ['astral characters', '😀'.repeat(120)],
+    ['variation selectors', `${'a'.repeat(119)}\uFE0F`],
+  ])('registers names at the OpenAPI character limit with %s', async (_kind, fullName) => {
+    const email = `unicode-${randomUUID()}@omnidine.test`;
+    const registered = await state.request('/auths/register', {
+      email,
+      password: PASSWORD,
+      full_name: ` ${fullName} `,
+    });
+    expect(registered.status).toBe(201);
+    expect((await state.app.get(UserRepository).findByEmail(email))?.full_name).toBe(fullName);
+    const overflowEmail = `overflow-${randomUUID()}@omnidine.test`;
+    const rejected = await state.request('/auths/register', {
+      email: overflowEmail,
+      password: PASSWORD,
+      full_name: `${fullName}x`,
+    });
+    expect(rejected.status).toBe(400);
+    expect(await state.app.get(UserRepository).findByEmail(overflowEmail)).toBeNull();
+  });
+
+  it.each([
+    ['astral characters', '😀'.repeat(120), '😀'.repeat(30)],
+    ['variation selectors', `${'a'.repeat(119)}\uFE0E`, `${'b'.repeat(29)}\uFE0F`],
+  ])(
+    'persists Unicode profile limits and rejects overflow atomically with %s',
+    async (_kind, fullName, phone) => {
+      const user = await state.fixture();
+      const signedIn = await login(user.email);
+      const options = { method: 'PATCH', token: token(signedIn) };
+      const originalFinding = await state.request(
+        '/users/me',
+        {
+          full_name: '😀'.repeat(61),
+          phone: '😀'.repeat(16),
+        },
+        options,
+      );
+      expect(originalFinding.status).toBe(200);
+      const updated = await state.request(
+        '/users/me',
+        { full_name: ` ${fullName} `, phone },
+        options,
+      );
+      expect(updated.status).toBe(200);
+      expect(updated.data).toMatchObject({ full_name: fullName, phone });
+      for (const invalid of [
+        { full_name: 'Should not be saved', phone: `${phone}x` },
+        { full_name: `${fullName}x`, phone: 'Should not be saved' },
+      ]) {
+        expect((await state.request('/users/me', invalid, options)).status).toBe(400);
+        expect(await state.app.get(UserRepository).findById(user._id)).toMatchObject({
+          full_name: fullName,
+          phone,
+        });
+      }
+      expect((await state.request('/users/me', { phone: null }, options)).data).toMatchObject({
+        full_name: fullName,
+        phone: null,
+      });
+    },
+  );
+
   it.each([false, true])(
     'creates the exact absolute lifetime remember_me=%s and rotates same sid without extending it',
     async (remember) => {

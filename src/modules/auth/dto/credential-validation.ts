@@ -1,11 +1,11 @@
 import { applyDecorators } from '@nestjs/common';
-import { IsString, MaxLength, MinLength, ValidateBy } from 'class-validator';
+import { IsString, ValidateBy } from 'class-validator';
+import { CodePointLength } from 'src/infrastructure/validation/code-point-length';
 
 export function Password(): PropertyDecorator {
   return applyDecorators(
     IsString(),
-    MinLength(8),
-    MaxLength(64),
+    CodePointLength(8, 64),
     ValidateBy({
       name: 'passwordBytes',
       validator: {
