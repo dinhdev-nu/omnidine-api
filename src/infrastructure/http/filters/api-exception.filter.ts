@@ -131,6 +131,12 @@ export class ApiExceptionFilter implements ExceptionFilter<unknown> {
     if (response.headersSent) return;
 
     const status = errorStatus(error);
+    if (status === 429 && !response.hasHeader('Retry-After')) {
+      response.setHeader(
+        'Retry-After',
+        error instanceof ApiException ? Math.max(1, Math.ceil(error.retryAfterSeconds ?? 60)) : 60,
+      );
+    }
     const fallback = defaultError(status);
     // Legacy exceptions remain usable without importing feature or common code.
     const publicError = error instanceof HttpException && isRecord(error) ? error : undefined;

@@ -17,8 +17,8 @@ import { QueueModule } from 'src/infrastructure/queue/queue.module';
 import { RedisModule } from 'src/infrastructure/redis/redis.module';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { AuthNotificationProducer } from 'src/modules/auth/notifications/auth-notification.producer';
-import { OTP_QUEUE } from 'src/modules/auth/notifications/auth-notification-job.types';
-import type { OTPJobData } from 'src/modules/auth/notifications/auth-notification-job.types';
+import { AUTH_NOTIFICATION_QUEUE } from 'src/modules/auth/notifications/auth-notification-job.types';
+import type { AuthNotificationJobData } from 'src/modules/auth/notifications/auth-notification-job.types';
 import { RedisFaultProxy } from './redis-fault-proxy';
 
 @Module({})
@@ -93,8 +93,8 @@ describe('Redis and BullMQ recovery on dedicated test dependencies', () => {
     const proxy = new RedisFaultProxy(environment.redis.host, environment.redis.port);
     let application: TestingModule | undefined;
     let redis: RedisService | undefined;
-    let queue: Queue<OTPJobData> | undefined;
-    let worker: Worker<OTPJobData> | undefined;
+    let queue: Queue<AuthNotificationJobData> | undefined;
+    let worker: Worker<AuthNotificationJobData> | undefined;
     await proxy.start();
     try {
       application = await Test.createTestingModule({
@@ -108,13 +108,15 @@ describe('Redis and BullMQ recovery on dedicated test dependencies', () => {
           RedisModule,
           QueueModule,
           BullModule.registerQueue({
-            name: OTP_QUEUE,
+            name: AUTH_NOTIFICATION_QUEUE,
             prefix: `omnidine:test:recovery:${randomUUID()}`,
           }),
         ],
         providers: [AuthNotificationProducer],
       }).compile();
-      queue = application.get<Queue<OTPJobData>>(getQueueToken(OTP_QUEUE));
+      queue = application.get<Queue<AuthNotificationJobData>>(
+        getQueueToken(AUTH_NOTIFICATION_QUEUE),
+      );
       queue.on('error', () => undefined);
       await application.init();
       const service = application.get<RedisService>(RedisService);
@@ -122,8 +124,8 @@ describe('Redis and BullMQ recovery on dedicated test dependencies', () => {
       const redisClient = service.client;
       const queueClient = await queue.client;
       let handledJobs = 0;
-      worker = new Worker<OTPJobData>(
-        OTP_QUEUE,
+      worker = new Worker<AuthNotificationJobData>(
+        AUTH_NOTIFICATION_QUEUE,
         () => {
           handledJobs += 1;
           return Promise.resolve();
@@ -135,13 +137,15 @@ describe('Redis and BullMQ recovery on dedicated test dependencies', () => {
       const workerClient = await worker.client;
       const failures = [redisClient, queueClient, workerClient].map(refusedConnections);
       const producer = application.get(AuthNotificationProducer);
-      const job = {
+      const job: AuthNotificationJobData = {
         email: 'recovery@example.test',
         otp: 'test-only',
-        ttl: 60,
-        userId: new Types.ObjectId(),
+        purpose: 'email_verification',
+        challengeId: randomUUID(),
+        expiresAt: Date.now() + 60_000,
+        userId: new Types.ObjectId().toHexString(),
       };
-      await producer.sendMailOTP(job);
+      await producer.enqueue(job);
       await waitFor(() => handledJobs === 1);
 
       await proxy.stop();
@@ -149,7 +153,7 @@ describe('Redis and BullMQ recovery on dedicated test dependencies', () => {
         [redisClient, queueClient, workerClient].every((c) => c.status !== 'ready'),
       );
       const startedAt = performance.now();
-      await expect(producer.sendMailOTP(job)).rejects.toMatchObject({
+      await expect(producer.enqueue(job)).rejects.toMatchObject({
         errorCode: 'INTERNAL_001',
         details: { reason: 'DEPENDENCY_UNAVAILABLE' },
       });
@@ -167,7 +171,7 @@ describe('Redis and BullMQ recovery on dedicated test dependencies', () => {
         Promise.all([redisClient, queueClient, workerClient].map((c) => c.ping())),
       ).resolves.toEqual(['PONG', 'PONG', 'PONG']);
       expect(handledJobs).toBe(1);
-      await producer.sendMailOTP(job);
+      await producer.enqueue(job);
       await waitFor(() => handledJobs === 2);
     } finally {
       try {

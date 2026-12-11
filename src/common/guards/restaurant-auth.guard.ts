@@ -2,11 +2,10 @@ import { IS_PUBLIC_KEY } from 'src/infrastructure/http/decorators/public.decorat
 import { CanActivate, ExecutionContext, Injectable } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { IS_REQUIRE_RESTAURANT_KEY, RESTAURANT_ROLES_KEY } from 'src/common/decorators';
-import { Request } from "express";
 import { ForbiddenException, UnauthorizedException } from "../exceptions";
 import { ERROR_CODE } from "../constants/error-code.constant";
-import { USER_PAYLOAD } from "./jwt-auth.guard";
-import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
+
+import type { AuthRequest } from 'src/modules/auth/types/auth.types';
 import { RestaurantService } from "src/modules/restaurant/restaurant.service";
 import { StaffService } from "src/modules/restaurant/staff/staff.service";
 import { Types } from "mongoose";
@@ -32,13 +31,13 @@ export class RestaurantAuthGuard implements CanActivate {
         const isRquire = this.hasMetadata(ctx, IS_REQUIRE_RESTAURANT_KEY);
         if(!isRquire) return true;
 
-        const req = ctx.switchToHttp().getRequest<Request>();
+        const req = ctx.switchToHttp().getRequest<AuthRequest>();
         const resId = req.params?.[RESTAURANT_ID_PARAM] as string;
         if(!resId) {
             throw new ForbiddenException(ERROR_CODE.RESOURCE_NOT_FOUND, "Không tìm thấy nhà hàng");
         }
 
-        const user = req[USER_PAYLOAD] as AccessTokenPayload | undefined;
+        const user = req.actor;
         if(!user) {
             throw new UnauthorizedException(ERROR_CODE.UNAUTHORIZED, "Vui lòng đăng nhập để tiếp tục");
         }
@@ -50,12 +49,11 @@ export class RestaurantAuthGuard implements CanActivate {
         const res = await this.restaurantService.handleGetResAndThrow(new Types.ObjectId(resId));
 
         let role: RestaurantRole
-        if(user.system_role === "admin") role = 'admin';
-        else if(res.owner_id.toString() === user.sub.toString()) role = 'owner';
+        if(res.owner_id.toString() === user.userId.toString()) role = 'owner';
         else {
             const staff = await this.staffService.getStaffByUserOrThrow(
                 new Types.ObjectId(resId),
-                new Types.ObjectId(user.sub)
+                new Types.ObjectId(user.userId)
             )
 
             req[STAFF_INJECT] = ObjectUtil.pick(staff, ["_id", "permissions", "user_id"]);
@@ -66,7 +64,6 @@ export class RestaurantAuthGuard implements CanActivate {
 
         const requiredRoles = this.requiredRestaurantRoles(ctx);
         if(requiredRoles.length === 0) return true;
-        if(role === 'admin') return true;
 
         if(!requiredRoles.includes(role)) {
             throw new ForbiddenException(ERROR_CODE.FORBIDDEN, "Bạn không có quyền truy cập nhà hàng này");

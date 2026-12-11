@@ -39,7 +39,7 @@ import {
     StaffStatus,
 } from "./schemas/staff.schema";
 import { CreateStaffDto } from "./dto/create-staff.dto";
-import { IUserRepository } from "../../auth/repositories/user.repository";
+import { UserRepository } from 'src/modules/users/persistence/user.repository';
 import { StringUtil } from "src/common/utils/string.util";
 import { IPaginatedResult } from "src/common/interfaces/paginated-result.interface";
 import {
@@ -70,8 +70,7 @@ export class StaffService {
         @Inject(INJECTION_TOKEN.STAFF_REPOSITORY)
         private readonly staffRepository: IStaffRepository,
 
-        @Inject(INJECTION_TOKEN.USER_REPOSITORY)
-        private readonly userRepository: IUserRepository,
+        private readonly userRepository: UserRepository,
 
         @Inject(INJECTION_TOKEN.ORDER_REPOSITORY)
         private readonly orderRepository: IOrderRepository,
@@ -617,7 +616,7 @@ export class StaffService {
     }
     
     private async assertUserExists(userId: Types.ObjectId): Promise<void> {
-        const user = await this.userRepository.findUserExistById(userId, false);
+        const user = await this.userRepository.findById(userId);
 
         if (!user) {
             throw new NotFoundException(

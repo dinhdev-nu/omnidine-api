@@ -4,9 +4,12 @@ import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullm
 import type { Job, Queue } from 'bullmq';
 import { AppConfigService } from 'src/config/config.service';
 import { AuthNotificationMailer } from './auth-notification-mailer';
-import { OTP_QUEUE, OTPJobName } from './auth-notification-job.types';
+import { AUTH_NOTIFICATION_QUEUE, AUTH_NOTIFICATION_JOB } from './auth-notification-job.types';
+import type { AuthNotificationJobData } from './auth-notification-job.types';
+import { EmailVerificationStore } from '../challenges/email-verification.store';
+import { PasswordResetStore } from '../challenges/password-reset.store';
 
-@Processor(OTP_QUEUE, { concurrency: 5 })
+@Processor(AUTH_NOTIFICATION_QUEUE, { concurrency: 5 })
 export class AuthNotificationProcessor
   extends WorkerHost
   implements OnApplicationBootstrap, BeforeApplicationShutdown
@@ -15,8 +18,10 @@ export class AuthNotificationProcessor
 
   constructor(
     private readonly mailer: AuthNotificationMailer,
-    @InjectQueue(OTP_QUEUE) private readonly queue: Pick<Queue, 'waitUntilReady'>,
+    @InjectQueue(AUTH_NOTIFICATION_QUEUE) private readonly queue: Pick<Queue, 'waitUntilReady'>,
     private readonly config: AppConfigService,
+    private readonly verification: EmailVerificationStore,
+    private readonly recovery: PasswordResetStore,
   ) {
     super();
   }
@@ -42,17 +47,39 @@ export class AuthNotificationProcessor
   async process(job: Job<unknown>): Promise<void> {
     const data = job.data;
     if (
-      job.name !== OTPJobName.SEND_MAIL_OTP ||
+      job.name !== AUTH_NOTIFICATION_JOB ||
       typeof data !== 'object' ||
       data === null ||
       !('email' in data) ||
       typeof data.email !== 'string' ||
       !('otp' in data) ||
-      typeof data.otp !== 'string'
+      typeof data.otp !== 'string' ||
+      !/^\d{6}$/u.test(data.otp) ||
+      !('purpose' in data) ||
+      (data.purpose !== 'email_verification' && data.purpose !== 'password_reset') ||
+      !('challengeId' in data) ||
+      typeof data.challengeId !== 'string' ||
+      !('userId' in data) ||
+      typeof data.userId !== 'string' ||
+      !('expiresAt' in data) ||
+      typeof data.expiresAt !== 'number'
     ) {
       throw new Error('Unsupported or invalid notification job');
     }
-    await this.mailer.sendOtpMail(data.email, 'Xác thực OTP', data.otp);
+    const notification: AuthNotificationJobData = {
+      email: data.email,
+      otp: data.otp,
+      purpose: data.purpose,
+      challengeId: data.challengeId,
+      userId: data.userId,
+      expiresAt: data.expiresAt,
+    };
+    if (data.expiresAt <= Date.now()) return;
+    const current =
+      data.purpose === 'email_verification'
+        ? await this.verification.isCurrent(notification)
+        : await this.recovery.isCurrent(notification);
+    if (current) await this.mailer.sendOtpMail(data.email, data.purpose, data.otp);
   }
 
   @OnWorkerEvent('failed')

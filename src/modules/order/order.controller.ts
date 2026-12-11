@@ -32,7 +32,8 @@ import {
 import { Types } from 'mongoose';
 import { IActor, OrderService } from './order.service';
 import { ROLE } from 'src/common/constants/role.constant';
-import { CurrentUser, RequirePermission, RequireRestaurant, Roles } from 'src/common/decorators';
+import { RequirePermission, RequireRestaurant, Roles } from 'src/common/decorators';
+import { CurrentActor as CurrentUser } from 'src/modules/auth/decorators/current-actor.decorator';
 import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { StaffPermissionKey } from '../restaurant/staff/schemas/staff.schema';
 import {
@@ -583,7 +584,7 @@ export class PublicOrderController {
   @UseInterceptors(OptionalPublicUserInterceptor)
   async createPublicOrder(
     @Body() payload: CreatePublicOrderDto,
-    @CurrentUser('sub') userId?: string | null,
+    @CurrentUser('userId') userId?: string | null,
   ) {
     return this.orderService.createPublicOrder(
       payload,

@@ -76,8 +76,8 @@ export class IpThrottleGuard implements CanActivate {
       .replace(/^::ffff:/u, '')
       .toLowerCase();
     const scope =
-      quota.name === 'global'
-        ? 'global'
+      quota.name === 'global' || quota.name.startsWith('auth-')
+        ? quota.name
         : `${context.getClass().name}:${context.getHandler().name}:${quota.name}`;
     const key = createHash('sha256').update(`${scope}:ip:${ip}`).digest('hex');
     let counter: ThrottleCounterRecord;

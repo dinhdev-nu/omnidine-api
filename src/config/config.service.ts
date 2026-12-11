@@ -7,7 +7,7 @@ import type {
   CorsConfiguration,
   LogConfiguration,
 } from './app.config';
-import type { AuthConfiguration, OAuthConfiguration } from './auth.config';
+import type { AuthConfiguration } from './auth.config';
 import type { DatabaseConfiguration } from './database.config';
 import type { IMailConfig } from './email.config';
 import type { IUploadConfig } from './storage.config';
@@ -54,8 +54,5 @@ export class AppConfigService {
   }
   get client(): ClientConfiguration {
     return this.config.getOrThrow<ClientConfiguration>('client');
-  }
-  get oauth2(): OAuthConfiguration {
-    return this.config.getOrThrow<OAuthConfiguration>('oauth2');
   }
 }

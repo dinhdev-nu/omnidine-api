@@ -19,10 +19,11 @@ import { OrderModule } from './modules/order/order.module';
 import { PaymentModule } from './modules/payment/payment.module';
 import { RestaurantModule } from './modules/restaurant/restaurant.module';
 import { UploadModule } from './modules/upload/upload.module';
-import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { AccountSessionGuard } from './modules/auth/guards/account-session.guard';
+import { UsersModule } from './modules/users/users.module';
 import { PermissionGuard } from './common/guards/permission.guard';
 import { RestaurantAuthGuard } from './common/guards/restaurant-auth.guard';
-import { SystemRoleGuard } from './common/guards/system-role.guard';
+import { SystemRoleGuard } from './modules/auth/guards/system-role.guard';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { SystemRoleGuard } from './common/guards/system-role.guard';
     ThrottlingModule,
     HealthModule,
     AuthModule,
+    UsersModule,
     RestaurantModule,
     OrderModule,
     PaymentModule,
@@ -46,12 +48,10 @@ import { SystemRoleGuard } from './common/guards/system-role.guard';
     HttpLoggingInterceptor,
     RequestTimeoutInterceptor,
     ResponseEnvelopeInterceptor,
-    JwtAuthGuard,
-    SystemRoleGuard,
     RestaurantAuthGuard,
     PermissionGuard,
     { provide: APP_GUARD, useExisting: IpThrottleGuard },
-    { provide: APP_GUARD, useExisting: JwtAuthGuard },
+    { provide: APP_GUARD, useExisting: AccountSessionGuard },
     { provide: APP_GUARD, useExisting: SystemRoleGuard },
     { provide: APP_GUARD, useExisting: RestaurantAuthGuard },
     { provide: APP_GUARD, useExisting: PermissionGuard },

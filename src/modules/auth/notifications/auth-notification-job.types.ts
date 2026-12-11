@@ -1,22 +1,11 @@
-import type { Types } from 'mongoose';
-export const OTP_QUEUE = 'otp_queue';
-export const OTPJobName = {
-  SEND_MAIL_OTP: 'send_mail_otp',
-  SEND_SMS_OTP: 'send_sms_otp',
-} as const;
-
-export interface SendMailOTPJobData {
+export const AUTH_NOTIFICATION_QUEUE = 'auth_notifications';
+export const AUTH_NOTIFICATION_JOB = 'send_auth_email';
+export type AuthNotificationPurpose = 'email_verification' | 'password_reset';
+export interface AuthNotificationJobData {
+  purpose: AuthNotificationPurpose;
+  challengeId: string;
+  userId: string;
   email: string;
   otp: string;
-  ttl: number;
-  userId: Types.ObjectId;
+  expiresAt: number;
 }
-
-export interface SendSMSOTPJobData {
-  phone: string;
-  otp: string;
-  ttl: number;
-  userId: Types.ObjectId;
-}
-
-export type OTPJobData = SendMailOTPJobData | SendSMSOTPJobData;

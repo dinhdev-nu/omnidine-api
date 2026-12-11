@@ -23,7 +23,6 @@ describe('foundation environment boundary', () => {
       SMTP_PORT: 1025,
       UPLOAD_ENABLED: 'false',
       JWT_ACCESS_TTL: '15m',
-      JWT_REFRESH_TTL: '7d',
     });
   });
 
@@ -35,7 +34,6 @@ describe('foundation environment boundary', () => {
     ['TRUST_PROXY', '127.0.0.1/99'],
     ['JWT_ACCESS_TTL', '16m'],
     ['JWT_ACCESS_TTL', '0s'],
-    ['JWT_REFRESH_TTL', '8d'],
     ['CORS_ORIGIN', '*'],
     ['CORS_ORIGIN', 'https://example.test/private'],
     ['COOKIE_SECURE', 'yes'],

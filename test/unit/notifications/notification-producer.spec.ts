@@ -1,14 +1,18 @@
+import { randomUUID } from 'node:crypto';
+import type { AuthNotificationJobData } from 'src/modules/auth/notifications/auth-notification-job.types';
 import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
 import { AppConfigService } from 'src/config/config.service';
 import { AuthNotificationProducer } from 'src/modules/auth/notifications/auth-notification.producer';
 
 describe('notification producer dependency boundary', () => {
-  const data = {
+  const data: AuthNotificationJobData = {
     email: 'boundary@omnidine.test',
     otp: '123456',
-    ttl: 60,
-    userId: new Types.ObjectId(),
+    purpose: 'email_verification',
+    challengeId: randomUUID(),
+    expiresAt: Date.now() + 60_000,
+    userId: new Types.ObjectId().toHexString(),
   };
   const config = new AppConfigService(
     new ConfigService({ database: { redisCommandTimeoutMs: 1000 } }),
@@ -22,7 +26,7 @@ describe('notification producer dependency boundary', () => {
       { add: jest.fn(() => new Promise<never>(() => undefined)) },
       config,
     );
-    const result = expect(producer.sendMailOTP(data)).rejects.toMatchObject({
+    const result = expect(producer.enqueue(data)).rejects.toMatchObject({
       errorCode: 'INTERNAL_001',
       details: { reason: 'DEPENDENCY_UNAVAILABLE' },
     });
@@ -37,7 +41,7 @@ describe('notification producer dependency boundary', () => {
       { add: jest.fn(() => Promise.reject(new Error('redis://private:secret@host'))) },
       config,
     );
-    await expect(producer.sendMailOTP(data)).rejects.toMatchObject({
+    await expect(producer.enqueue(data)).rejects.toMatchObject({
       message: 'Notification service is unavailable.',
       errorCode: 'INTERNAL_001',
     });

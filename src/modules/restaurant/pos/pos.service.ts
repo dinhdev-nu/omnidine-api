@@ -9,7 +9,7 @@ import { ForbiddenException, NotFoundException } from "src/common/exceptions";
 import { IRestaurantRepository } from "../repositories/restaurant.repository";
 import { IStaffRepository } from "../staff/repositories/staff.repository";
 import { ITableRepository } from "../table/repositories/table.repository";
-import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
+import type { AuthActor } from 'src/modules/auth/types/auth.types';
 
 
 @Injectable()
@@ -27,7 +27,7 @@ export class PosService {
 
     async init(
         slug: string,
-        user: AccessTokenPayload,
+        user: AuthActor,
     ): Promise<PosResponse> {
         const restaurant = await this.restaurantRepository.getBySlug(slug);
 
@@ -35,12 +35,12 @@ export class PosService {
             throw new NotFoundException( ERROR_CODE.RESTAURANT_NOT_FOUND, "Khong tim thay nha hang");
         }
 
-        const isOwner = restaurant.owner_id.toString() === user.sub.toString();
-        const isAdmin = user.system_role === "admin";
+        const isOwner = restaurant.owner_id.toString() === user.userId.toString();
+        const isAdmin = user.systemRole === "admin";
 
         let staff: StaffReadModel | null = null;
         if (!isOwner && !isAdmin) {
-            const staffRecord = await this.staffRepository.findByUserInRestaurant(restaurant._id, new Types.ObjectId(user.sub));
+            const staffRecord = await this.staffRepository.findByUserInRestaurant(restaurant._id, new Types.ObjectId(user.userId));
             if (!staffRecord || staffRecord.deleted_at !== null || staffRecord.status !== "active") {
                 throw new ForbiddenException(ERROR_CODE.FORBIDDEN, "Ban khong co quyen truy cap POS cua nha hang nay");
             }

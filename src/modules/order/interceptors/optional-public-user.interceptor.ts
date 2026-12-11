@@ -1,66 +1,23 @@
-import { RedisService } from 'src/infrastructure/redis/redis.service';
-import {
-    CallHandler,
-    ExecutionContext,
-    Injectable,
-    NestInterceptor,
-} from "@nestjs/common";
-import { JwtService } from "@nestjs/jwt";
-import { Request } from "express";
-import { Types } from "mongoose";
-import { Observable } from "rxjs";
-import { AppConfigService } from "src/config/config.service";
-import { JWT_BLACKLIST_PREFIX } from "src/modules/auth/auth.service";
-import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
-import { USER_PAYLOAD } from "src/common/guards/jwt-auth.guard";
+import { Injectable } from '@nestjs/common';
+import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common';
+import type { Observable } from 'rxjs';
+import { AuthService } from 'src/modules/auth/auth.service';
+import type { AuthRequest } from 'src/modules/auth/types/auth.types';
+import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
 
 @Injectable()
 export class OptionalPublicUserInterceptor implements NestInterceptor {
-    constructor(
-        private readonly jwt: JwtService,
-        private readonly config: AppConfigService,
-
-        private readonly redisConnection: RedisService,
-    ) {}
-
-    async intercept(
-        context: ExecutionContext,
-        next: CallHandler,
-    ): Promise<Observable<unknown>> {
-        const req = context.switchToHttp().getRequest<Request>();
-        req[USER_PAYLOAD] = await this.resolveOptionalUserId(req);
-        return next.handle();
+  constructor(private readonly auth: AuthService) {}
+  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+    const request = context.switchToHttp().getRequest<AuthRequest>();
+    const header = request.headers.authorization;
+    if (header?.startsWith('Bearer ')) {
+      try {
+        request.actor = await this.auth.authenticate(header.slice(7));
+      } catch (error) {
+        if (!(error instanceof ApiException) || error.getStatus() >= 500) throw error;
+      }
     }
-
-    private async resolveOptionalUserId(req: Request): Promise<AccessTokenPayload | null> {
-        const authorization = req.headers.authorization;
-        if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) {
-            return null;
-        }
-
-        const token = authorization.slice(7).trim();
-        if (!token) return null;
-
-        try {
-            const payload = this.jwt.verify<AccessTokenPayload>(token, {
-                secret: this.config.jwt.accessSecret,
-            });
-
-            const userIdRaw = payload?.sub;
-            if (!userIdRaw || !Types.ObjectId.isValid(userIdRaw)) {
-                return null;
-            }
-
-            if (payload?.jti) {
-                const isBlacklisted = await this.redisConnection.client.get(
-                    `${JWT_BLACKLIST_PREFIX}${payload.jti}`,
-                );
-                if (isBlacklisted) return null;
-            }
-
-            return payload;
-        } catch {
-            return null;
-        }
-    }
+    return next.handle();
+  }
 }

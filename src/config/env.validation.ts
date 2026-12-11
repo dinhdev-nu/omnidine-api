@@ -74,11 +74,8 @@ export function validate(input: Record<string, unknown>): Record<string, string 
   text('JWT_REFRESH_SECRET');
   text('OTP_HASH_SECRET');
   text('JWT_ISSUER', 'omnidine');
-  for (const [key, fallback, limit] of [
-    ['JWT_ACCESS_TTL', '15m', 900_000],
-    ['JWT_REFRESH_TTL', '7d', 604_800_000],
-  ] as const) {
-    const value = text(key, fallback);
+  {
+    const value = text('JWT_ACCESS_TTL', '15m');
     const match = /^([1-9]\d*)(ms|s|m|h|d)$/u.exec(value);
     const unit = match?.[2];
     const multiplier =
@@ -91,7 +88,8 @@ export function validate(input: Record<string, unknown>): Record<string, string 
             : unit === 'h'
               ? 3_600_000
               : 86_400_000;
-    if (!match || Number(match[1]) * multiplier > limit) errors.add(key);
+    if (!match || Number(match[1]) * multiplier > 900_000 || Number(match[1]) * multiplier < 1000)
+      errors.add('JWT_ACCESS_TTL');
   }
   const authPrefix = text('PUBLIC_AUTH_PREFIX', '/auths');
   if (!/^\/(?:[a-zA-Z0-9_-]+\/)*auths$/u.test(authPrefix)) errors.add('PUBLIC_AUTH_PREFIX');
@@ -101,6 +99,7 @@ export function validate(input: Record<string, unknown>): Record<string, string 
     environment === 'production' ? 'true' : 'false',
   );
   const sameSite = choice('COOKIE_SAME_SITE', ['lax', 'strict', 'none'], 'lax');
+  if (environment === 'production' && secure !== 'true') errors.add('COOKIE_SECURE');
   if (sameSite === 'none' && secure !== 'true') errors.add('COOKIE_SECURE');
   choice('CORS_CREDENTIALS', ['true', 'false'], 'true');
   for (const origin of text('CORS_ORIGIN').split(',')) httpUrl('CORS_ORIGIN', origin.trim(), true);
