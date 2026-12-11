@@ -6,7 +6,7 @@ import { ERROR_CODES } from '../constants/error-codes';
 import type { ErrorCode } from '../constants/error-codes';
 import { ApiException } from '../exceptions/api.exception';
 import { ensureCorrelationId } from '../middleware/correlation-id.middleware';
-import { requestPath } from '../types/http.types';
+import { requestLogPath, requestPath } from '../types/http.types';
 import type { ApiErrorDetails, ApiErrorResponse, HttpRequest } from '../types/http.types';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -154,7 +154,7 @@ export class ApiExceptionFilter implements ExceptionFilter<unknown> {
     const metadata = {
       correlationId: envelope.correlationId,
       method: request.method,
-      path: envelope.path,
+      path: requestLogPath(request),
       statusCode: status,
       errorCode,
       durationMs: Math.max(

@@ -336,6 +336,72 @@ describe('Tables, QR context and scoped active orders through real HTTP and Mong
     expect((await state.request(`/public/tables/not-a-uuid`)).status).toBe(400);
   });
 
+  it('redacts QR tokens from successful and rejected HTTP logs while preserving request diagnostics', async () => {
+    const owner = await state.fixture();
+    const { id } = await published(owner);
+    const table = await state.table(owner, id);
+    const qr = string(table.qr_code);
+    const unknownQr = randomUUID();
+    const invalidQr = 'invalid-qr-token';
+    const querySecret = 'private-query-value';
+    const output: string[] = [];
+    const writer = jest.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      if (typeof chunk === 'string') output.push(chunk);
+      return true;
+    });
+    try {
+      for (const attempt of [
+        { path: `/public/tables/${qr}`, status: 200 },
+        { path: `/public/tables/${unknownQr}`, status: 404 },
+        { path: `/public/tables/${invalidQr}`, status: 400 },
+        { path: `/public/tables/${qr}?extra=${querySecret}`, status: 400 },
+        { path: `/public/tables/${qr}`, status: 503 },
+      ]) {
+        if (attempt.status === 503)
+          jest
+            .spyOn(state.app.get(TableRepository), 'findByQr')
+            .mockRejectedValueOnce(new Error('QR lookup is unavailable.'));
+        const firstChunk = output.length;
+        const result = await state.request(attempt.path);
+        expect(result.status).toBe(attempt.status);
+        if (attempt.status !== 200) expect(result.body.path).toBe(attempt.path.split('?')[0]);
+        const correlationId = string(result.body.correlationId);
+        const events = output
+          .slice(firstChunk)
+          .join('')
+          .trim()
+          .split('\n')
+          .map((line) => {
+            const parsed: unknown = JSON.parse(line);
+            return record(parsed);
+          })
+          .filter((event) => event.correlationId === correlationId);
+        expect(events.map((event) => event.message)).toContain(
+          attempt.status >= 500
+            ? 'HTTP request failed'
+            : attempt.status === 200
+              ? 'HTTP request completed'
+              : 'HTTP request rejected',
+        );
+        for (const event of events) {
+          const metadata = record(event.metadata);
+          expect(metadata).toMatchObject({
+            correlationId,
+            method: 'GET',
+            path: '/public/tables/:qrCode',
+            statusCode: attempt.status,
+          });
+          expect(typeof metadata.durationMs).toBe('number');
+          expect(metadata.durationMs).toBeGreaterThanOrEqual(0);
+        }
+      }
+      for (const value of [qr, unknownQr, invalidQr, querySecret])
+        expect(output.join('')).not.toContain(value);
+    } finally {
+      writer.mockRestore();
+    }
+  });
+
   it('returns only public scan context and computes table-level receiving from current state', async () => {
     const owner = await state.fixture();
     const { restaurant, id } = await published(owner);

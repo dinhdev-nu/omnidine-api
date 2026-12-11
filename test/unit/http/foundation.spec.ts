@@ -10,6 +10,7 @@ import { RequestTimeoutInterceptor } from 'src/infrastructure/http/interceptors/
 import { isCorrelationId } from 'src/infrastructure/http/middleware/correlation-id.middleware';
 import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { createValidationPipe } from 'src/infrastructure/http/pipes/strict-validation.pipe';
+import { requestLogPath, requestPath } from 'src/infrastructure/http/types/http.types';
 
 class TimeoutController {
   ordinary(this: void): void {}
@@ -19,6 +20,25 @@ class TimeoutController {
 }
 
 describe('HTTP foundation primitives', () => {
+  it.each([
+    ['/public/tables/664f1a2b-3c4d-45e6-a7a8-b90011223344', '/public/tables/:qrCode'],
+    ['/api/v1/public/tables/invalid-token?token=private', '/api/v1/public/tables/:qrCode'],
+    ['/PUBLIC/TABLES/664F1A2B-3C4D-45E6-A7A8-B90011223344/', '/PUBLIC/TABLES/:qrCode/'],
+    ['/public/tables/invalid%2Ftoken', '/public/tables/:qrCode'],
+  ])(
+    'redacts scan tokens in log paths including malformed and prefixed requests: %s',
+    (url, expected) => {
+      expect(requestLogPath({ originalUrl: url, url: '/' })).toBe(expected);
+    },
+  );
+
+  it('preserves response paths and unrelated resource IDs while omitting query strings from logs', () => {
+    const scan = '/public/tables/664f1a2b-3c4d-45e6-a7a8-b90011223344';
+    expect(requestPath({ originalUrl: `${scan}?token=private`, url: '/' })).toBe(scan);
+    const resource = '/restaurants/664f1a2b3c4d5e6f7a8b9001/tables/664f1a2b3c4d5e6f7a8b9002';
+    expect(requestLogPath({ originalUrl: '', url: `${resource}?token=private` })).toBe(resource);
+  });
+
   it('accepts bounded correlation IDs and replaces unsafe header shapes', () => {
     expect(isCorrelationId('demo-request:123')).toBe(true);
     for (const value of [

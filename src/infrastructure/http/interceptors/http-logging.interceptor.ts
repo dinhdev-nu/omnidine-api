@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import type { Observable } from 'rxjs';
 import { AppLoggerService } from '../../logging/logger.service';
 import { ensureCorrelationId } from '../middleware/correlation-id.middleware';
-import { requestPath } from '../types/http.types';
+import { requestLogPath } from '../types/http.types';
 import type { HttpRequest } from '../types/http.types';
 
 @Injectable()
@@ -21,7 +21,7 @@ export class HttpLoggingInterceptor implements NestInterceptor {
       this.logger.log('HTTP request completed', {
         correlationId,
         method: request.method,
-        path: requestPath(request),
+        path: requestLogPath(request),
         statusCode: response.statusCode,
         durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
       });
