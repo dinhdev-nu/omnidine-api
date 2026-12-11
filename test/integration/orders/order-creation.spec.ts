@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Types } from 'mongoose';
+import { mongo, Types } from 'mongoose';
+import type { ClientSession } from 'mongoose';
 import { OrderRepository } from 'src/modules/orders/persistence/order.repository';
 import { RestaurantRepository } from 'src/modules/restaurants/persistence/restaurant.repository';
+import { TableRepository } from 'src/modules/tables/persistence/table.repository';
 import { record, string } from '../../helpers/auth-test-app';
 import { orderItems, orderTestApp } from '../../helpers/order-test-app';
 import type { OrderTestApp } from '../../helpers/order-test-app';
@@ -214,7 +216,7 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
     ).toBe(1);
   });
 
-  it('reconciles a committed key after a stale creator sees a now-busy table', async () => {
+  it('replays a winning request when Mongo retries a stale transaction callback', async () => {
     const scenario = await state.scenario();
     const input = { request_id: randomUUID(), order_type: 'dine_in', table_id: scenario.table.id };
     const barrier = gate();
@@ -239,6 +241,116 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
       await stale;
     }
   });
+
+  it.each(['TABLE_BUSY', 'E11000 request key'])(
+    'replays the committed winner after aborting with %s without rewriting the Order or table',
+    async (failure) => {
+      const scenario = await state.scenario();
+      const input = {
+        request_id: randomUUID(),
+        order_type: 'dine_in',
+        table_id: scenario.table.id,
+      };
+      const occupant =
+        failure === 'TABLE_BUSY'
+          ? record(
+              (await state.pos(scenario, { order_type: 'dine_in', table_id: scenario.table.id }))
+                .data.order,
+            )
+          : null;
+      const restaurantId = new Types.ObjectId(scenario.restaurantId);
+      const tableId = new Types.ObjectId(string(scenario.table.id));
+      const beforeTable = await state.db.collection('tables').findOne({ _id: tableId });
+      const beforeRestaurant = await state.db
+        .collection('restaurants')
+        .findOne({ _id: restaurantId });
+      const orders = state.app.get(OrderRepository);
+      const create = jest.spyOn(orders, 'create');
+      const claim = jest.spyOn(state.app.get(TableRepository), 'claimAvailableTable');
+      if (failure === 'E11000 request key')
+        create.mockRejectedValueOnce(
+          new mongo.MongoServerError({
+            message: 'Duplicate restaurant request key.',
+            code: 11000,
+            keyPattern: { restaurant_id: 1, request_id: 1 },
+            keyValue: { restaurant_id: restaurantId, request_id: input.request_id },
+          }),
+        );
+      const barrier = gate();
+      const lookup = orders.findByRequestInRestaurant.bind(orders);
+      let firstSession: ClientSession | undefined;
+      let blockedLookup = false;
+      jest
+        .spyOn(orders, 'findByRequestInRestaurant')
+        .mockImplementation(async (scope, requestId, session) => {
+          if (requestId === input.request_id) {
+            if (session && firstSession === undefined) firstSession = session;
+            if (!session && !blockedLookup) {
+              blockedLookup = true;
+              // Block only after Mongo has aborted and released the loser's write locks.
+              barrier.arrive();
+              await barrier.wait;
+            }
+          }
+          return lookup(scope, requestId, session);
+        });
+      const stale = state.pos(scenario, input);
+      try {
+        await barrier.reached;
+        expect(firstSession?.inTransaction()).toBe(false);
+        expect(firstSession?.hasEnded).toBe(true);
+        expect(await state.db.collection('tables').findOne({ _id: tableId })).toEqual(beforeTable);
+        expect(await state.db.collection('restaurants').findOne({ _id: restaurantId })).toEqual(
+          beforeRestaurant,
+        );
+        expect(
+          await state.db.collection('orders').countDocuments({
+            restaurant_id: restaurantId,
+            request_id: input.request_id,
+          }),
+        ).toBe(0);
+        expect(create).toHaveBeenCalledTimes(failure === 'TABLE_BUSY' ? 0 : 1);
+        expect(claim).toHaveBeenCalledTimes(failure === 'TABLE_BUSY' ? 0 : 1);
+        if (occupant)
+          expect(
+            (
+              await state.request(
+                `/restaurants/${scenario.restaurantId}/orders/${string(occupant.id)}/cancel`,
+                { expected_version: 0, cancel_reason: 'Release the previous table visit.' },
+                { method: 'PATCH', token: scenario.owner.token },
+              )
+            ).status,
+          ).toBe(200);
+        const winner = await state.pos(scenario, input);
+        expect(winner.status).toBe(201);
+        const winnerId = new Types.ObjectId(string(record(winner.data.order).id));
+        const committedOrder = await state.db.collection('orders').findOne({ _id: winnerId });
+        const committedTable = await state.db.collection('tables').findOne({ _id: tableId });
+        const writes = { create: create.mock.calls.length, claim: claim.mock.calls.length };
+        barrier.release();
+        const replay = await stale;
+        expect(replay.status).toBe(200);
+        expect(replay.data).toEqual({ order: winner.data.order, idempotent: true });
+        expect(create).toHaveBeenCalledTimes(writes.create);
+        expect(claim).toHaveBeenCalledTimes(writes.claim);
+        expect(await state.db.collection('orders').findOne({ _id: winnerId })).toEqual(
+          committedOrder,
+        );
+        expect(await state.db.collection('tables').findOne({ _id: tableId })).toEqual(
+          committedTable,
+        );
+        expect(
+          await state.db.collection('orders').countDocuments({
+            restaurant_id: restaurantId,
+            request_id: input.request_id,
+          }),
+        ).toBe(1);
+      } finally {
+        barrier.release();
+        await stale;
+      }
+    },
+  );
 
   it('separates POS publication from receiving and enforces QR/public, saleability and platform gates', async () => {
     const scenario = await state.scenario();
