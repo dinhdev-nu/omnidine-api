@@ -310,6 +310,70 @@ describe('Scoped image upload, assignment, replacement and recovery through real
     }
   });
 
+  it.each([
+    {
+      resource: 'restaurant',
+      archive: 'restaurant',
+      status: 403,
+      reason: 'RESTAURANT_ARCHIVED',
+    },
+    { resource: 'item', archive: 'restaurant', status: 403, reason: 'RESTAURANT_ARCHIVED' },
+    { resource: 'item', archive: 'item', status: 409, reason: 'IMAGE_CHANGED' },
+  ] as const)(
+    'rejects the $resource image after $archive archive commits while the provider is pending',
+    async ({ resource, archive, status, reason }) => {
+      const target = await scenario(resource);
+      const uploaded = image();
+      const barrier = gate();
+      uploadSpy.mockImplementationOnce(async () => {
+        barrier.arrive();
+        await barrier.wait;
+        return uploaded;
+      });
+      const pending = upload(target.path, target.owner.token);
+      try {
+        await barrier.reached;
+        expect(uploadSpy).toHaveBeenCalledTimes(1);
+        expect(deleteSpy).not.toHaveBeenCalled();
+        const archivePath =
+          `/restaurants/${target.restaurantId.toHexString()}` +
+          (archive === 'item' ? `/menu/items/${target.resourceId.toHexString()}` : '');
+        const archived = await state.request(archivePath, undefined, {
+          method: 'DELETE',
+          token: target.owner.token,
+        });
+        expect(archived.status).toBe(200);
+        const afterArchive = await stored(target);
+        const parentAfterArchive = await state.db
+          .collection('restaurants')
+          .findOne({ _id: target.restaurantId });
+        if (!afterArchive || !parentAfterArchive)
+          throw new Error('Archive must retain the resource and its parent.');
+        expect(
+          archive === 'item' ? afterArchive.deleted_at : parentAfterArchive.deleted_at,
+        ).toBeInstanceOf(Date);
+        expect(afterArchive).toMatchObject({
+          [target.urlField]: target.oldImage.secureUrl,
+          [target.publicIdField]: target.oldImage.publicId,
+        });
+        barrier.release();
+        const result = await pending;
+        expect(result.status).toBe(status);
+        expect(result.body.details).toMatchObject({ reason });
+        expect(await stored(target)).toEqual(afterArchive);
+        expect(
+          await state.db.collection('restaurants').findOne({ _id: target.restaurantId }),
+        ).toEqual(parentAfterArchive);
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(deleteSpy).toHaveBeenCalledWith(uploaded.publicId);
+        expect(deleteSpy).not.toHaveBeenCalledWith(target.oldImage.publicId);
+      } finally {
+        barrier.release();
+        await pending;
+      }
+    },
+  );
+
   it('logs failed old-image cleanup with request correlation and preserves the committed new image', async () => {
     const target = await scenario('item');
     const provider = state.app.get(CloudinaryStorageService);
