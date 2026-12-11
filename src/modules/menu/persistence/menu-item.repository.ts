@@ -72,6 +72,33 @@ export class MenuItemRepository implements OnModuleInit {
     return { records, total };
   }
 
+  async replaceImageInRestaurant(
+    id: Types.ObjectId,
+    restaurantId: Types.ObjectId,
+    image: {
+      expectedUrl: string | null;
+      expectedPublicId: string | null;
+      url: string;
+      publicId: string;
+    },
+    session: ClientSession,
+  ): Promise<MenuItemRecord | null> {
+    return this.items
+      .findOneAndUpdate(
+        {
+          _id: id,
+          restaurant_id: restaurantId,
+          deleted_at: null,
+          image_url: image.expectedUrl,
+          image_public_id: image.expectedPublicId,
+        },
+        { $set: { image_url: image.url, image_public_id: image.publicId } },
+        { new: true, runValidators: true, session },
+      )
+      .lean<MenuItemRecord>()
+      .exec();
+  }
+
   async listPublicInCategories(
     restaurantId: Types.ObjectId,
     categoryIds: readonly Types.ObjectId[],

@@ -165,19 +165,19 @@ describe('Order mutation policies, snapshot totals and version/CAS through real 
         { _id: new Types.ObjectId(scenario.restaurantId) },
         { $set: { platform_status: 'suspended' } },
       );
-    expect((await mutate(scenario, original, itemPath, { quantity: 3 })).status).toBe(409);
-    expect(
-      (
-        await mutate(
-          scenario,
-          original,
-          '/items',
-          { items: [{ menu_item_id: scenario.menuItem.id, quantity: 1 }] },
-          scenario.owner,
-          'POST',
-        )
-      ).status,
-    ).toBe(409);
+    const increase = await mutate(scenario, original, itemPath, { quantity: 3 });
+    expect(increase.status).toBe(403);
+    expect(increase.body.details).toMatchObject({ reason: 'RESTAURANT_SUSPENDED' });
+    const add = await mutate(
+      scenario,
+      original,
+      '/items',
+      { items: [{ menu_item_id: scenario.menuItem.id, quantity: 1 }] },
+      scenario.owner,
+      'POST',
+    );
+    expect(add.status).toBe(403);
+    expect(add.body.details).toMatchObject({ reason: 'RESTAURANT_SUSPENDED' });
     const notes = await mutate(scenario, original, itemPath, { notes: null });
     expect(notes.status).toBe(200);
     expect(orderItems(notes.data)[0]).toMatchObject({ quantity: 2, notes: null });

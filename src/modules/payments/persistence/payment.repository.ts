@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import type { ClientSession, FilterQuery } from 'mongoose';
+import type { ClientSession, FilterQuery, mongo } from 'mongoose';
 import { PAYMENT_STATUS } from '../payment.constants';
 import type { PaymentMethod } from '../payment.constants';
 import { Payment } from './payment.schema';
@@ -17,6 +17,29 @@ export interface PaymentListQuery {
   method?: PaymentMethod;
   processedFrom?: Date;
   processedBefore?: Date;
+}
+
+export interface CollectedPaymentTotals {
+  totalCollected: number;
+  cashCollected: number;
+  bankCollected: number;
+  paidOrderCount: number;
+  discountTotal: number;
+}
+
+interface CollectedPaymentAggregate {
+  total: mongo.Long | number;
+  cash: mongo.Long | number;
+  bank: mongo.Long | number;
+  count: mongo.Long | number;
+  discount: mongo.Long | number;
+}
+
+function aggregateInteger(value: mongo.Long | number): number {
+  const result = typeof value === 'number' ? value : Number(value.toString());
+  if (!Number.isSafeInteger(result) || result < 0)
+    throw new Error('A collected payment aggregate exceeds the supported integer range.');
+  return result;
 }
 
 @Injectable()
@@ -96,5 +119,87 @@ export class PaymentRepository implements OnModuleInit {
       .lean<PaymentRecord[]>()
       .exec();
     return { records, total };
+  }
+
+  async aggregateCompletedInPeriod(
+    restaurantId: Types.ObjectId,
+    start: Date,
+    end: Date,
+    session: ClientSession,
+  ): Promise<CollectedPaymentTotals> {
+    // Sum integer units as int64 so valid safe-integer totals cannot lose a dong to double rounding.
+    const [result] = await this.payments
+      .aggregate<CollectedPaymentAggregate>([
+        {
+          $match: {
+            restaurant_id: restaurantId,
+            status: PAYMENT_STATUS.COMPLETED,
+            processed_at: { $gte: start, $lt: end },
+          },
+        },
+        {
+          $lookup: {
+            from: 'orders',
+            let: { orderId: '$order_id', paymentId: '$_id', restaurantId: '$restaurant_id' },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $and: [
+                      { $eq: ['$_id', '$$orderId'] },
+                      { $eq: ['$restaurant_id', '$$restaurantId'] },
+                      { $eq: ['$payment_id', '$$paymentId'] },
+                      { $eq: ['$status', 'completed'] },
+                      { $eq: ['$payment_status', 'paid'] },
+                    ],
+                  },
+                },
+              },
+              { $project: { _id: 0, discount_amount: 1 } },
+            ],
+            as: 'paid_order',
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: { $toLong: '$amount' } },
+            cash: {
+              $sum: { $toLong: { $cond: [{ $eq: ['$method', 'cash'] }, '$amount', 0] } },
+            },
+            bank: {
+              $sum: {
+                $toLong: { $cond: [{ $eq: ['$method', 'banking_transfer'] }, '$amount', 0] },
+              },
+            },
+            count: { $sum: 1 },
+            discount: {
+              $sum: {
+                $toLong: { $ifNull: [{ $arrayElemAt: ['$paid_order.discount_amount', 0] }, 0] },
+              },
+            },
+          },
+        },
+      ])
+      .session(session)
+      .exec();
+    if (!result)
+      return {
+        totalCollected: 0,
+        cashCollected: 0,
+        bankCollected: 0,
+        paidOrderCount: 0,
+        discountTotal: 0,
+      };
+    const totals = {
+      totalCollected: aggregateInteger(result.total),
+      cashCollected: aggregateInteger(result.cash),
+      bankCollected: aggregateInteger(result.bank),
+      paidOrderCount: aggregateInteger(result.count),
+      discountTotal: aggregateInteger(result.discount),
+    };
+    if (totals.cashCollected + totals.bankCollected !== totals.totalCollected)
+      throw new Error('Collected payment methods do not reconcile.');
+    return totals;
   }
 }

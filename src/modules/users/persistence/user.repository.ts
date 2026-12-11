@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import type { ClientSession } from 'mongoose';
+import type { ClientSession, FilterQuery } from 'mongoose';
+import type { UserStatus } from '../user.constants';
 import { User } from './user.schema';
 import type { UserCredentialsRecord, UserRecord } from './user.schema';
 
@@ -35,6 +36,62 @@ export class UserRepository implements OnModuleInit {
       .find({ _id: { $in: ids } })
       .session(session ?? null)
       .lean<UserRecord[]>()
+      .exec();
+  }
+
+  async listForAdmin(query: {
+    page: number;
+    limit: number;
+    status?: UserStatus;
+    search?: string;
+  }): Promise<{ records: UserRecord[]; total: number }> {
+    const filter: FilterQuery<User> = {};
+    if (query.status !== undefined) filter.status = query.status;
+    if (query.search) {
+      const search = query.search.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&');
+      filter.$or = [
+        { email: { $regex: search, $options: 'i' } },
+        { full_name: { $regex: search, $options: 'i' } },
+      ];
+    }
+    const offset = (query.page - 1) * query.limit;
+    const [records, total] = await Promise.all([
+      Number.isSafeInteger(offset)
+        ? this.users
+            .find(filter)
+            .sort({ created_at: -1, _id: -1 })
+            .skip(offset)
+            .limit(query.limit)
+            .lean<UserRecord[]>()
+            .exec()
+        : Promise.resolve([]),
+      this.users.countDocuments(filter).exec(),
+    ]);
+    return { records, total };
+  }
+
+  async setStatusByAdmin(
+    id: Types.ObjectId,
+    status: UserStatus,
+    reason: string,
+    actorId: Types.ObjectId,
+    now: Date,
+    session: ClientSession,
+  ): Promise<UserRecord | null> {
+    return this.users
+      .findOneAndUpdate(
+        { _id: id, system_role: 'user' },
+        {
+          $set: {
+            status,
+            status_reason: reason,
+            status_changed_by_user_id: actorId,
+            status_changed_at: now,
+          },
+        },
+        { new: true, session, runValidators: true },
+      )
+      .lean<UserRecord>()
       .exec();
   }
 
