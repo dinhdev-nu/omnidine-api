@@ -1,5 +1,5 @@
 import { RESERVED_SLUGS } from "../constants/reserved-slug.constant";
-import { HashUtil } from "./hash.util";
+import { randomBytes } from 'node:crypto';
 
 
 export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -18,7 +18,7 @@ export const SlugUtil = {
             .trim()
             .replace(/[^a-z0-9]+/g, '-') // Replace non-alphanumeric characters with hyphens
             .replace(/^-+|-+$/g, ''); // Remove leading and trailing hyphens
-        return isDuplicate ? `${slug}-${await HashUtil.randomBytesHex(4)}` : slug;
+        return isDuplicate ? `${slug}-${randomBytes(4).toString('hex')}` : slug;
     }
 
 } as const

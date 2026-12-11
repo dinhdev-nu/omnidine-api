@@ -12,7 +12,7 @@ import { loadLocalEnvironment } from '../../scripts/local-environment';
 import type { LocalEnvironment } from '../../scripts/local-environment';
 import type { RedisService } from 'src/infrastructure/redis/redis.service';
 import type { AuthNotificationProducer } from 'src/modules/auth/notifications/auth-notification.producer';
-import type { OTPJobData } from 'src/modules/auth/notifications/auth-notification-job.types';
+import type { AuthNotificationJobData } from 'src/modules/auth/notifications/auth-notification-job.types';
 
 interface HttpResult {
   readonly status: number;
@@ -28,7 +28,7 @@ interface TestState {
   readonly mongo: Connection;
   readonly redis: RedisService;
   readonly worker: Worker;
-  readonly queue: Queue<OTPJobData>;
+  readonly queue: Queue<AuthNotificationJobData>;
   readonly producer: AuthNotificationProducer;
 }
 
@@ -182,7 +182,7 @@ describe('backend foundation through the real application', () => {
     const { AuthNotificationProcessor } = await import(
       'src/modules/auth/notifications/auth-notification.processor'
     );
-    const { OTP_QUEUE } = await import(
+    const { AUTH_NOTIFICATION_QUEUE } = await import(
       'src/modules/auth/notifications/auth-notification-job.types'
     );
     application = await createApplication();
@@ -204,7 +204,9 @@ describe('backend foundation through the real application', () => {
       mongo: application.get<Connection>(getConnectionToken()),
       redis: application.get(RedisService),
       worker,
-      queue: application.get<Queue<OTPJobData>>(getQueueToken(OTP_QUEUE)),
+      queue: application.get<Queue<AuthNotificationJobData>>(
+        getQueueToken(AUTH_NOTIFICATION_QUEUE),
+      ),
       producer: application.get(AuthNotificationProducer),
     };
   }, 30_000);
@@ -277,13 +279,13 @@ describe('backend foundation through the real application', () => {
   });
 
   it('keeps the global auth guard enabled on a protected legacy route', async () => {
-    const response = await get('/auths/sessions');
+    const response = await get('/users/me');
     expect(response.status).toBe(401);
     expect(response.allowOrigin).toBe(allowedOrigin());
     expect(response.body).toMatchObject({
       success: false,
       errorCode: 'AUTH_001',
-      path: '/auths/sessions',
+      path: '/users/me',
       correlationId: response.correlationId,
     });
   });
@@ -365,7 +367,7 @@ describe('backend foundation through the real application', () => {
       expect(performance.now() - started).toBeLessThan(1200);
       expect(ready.status).toBe(503);
       expectProbe(ready, 'unavailable');
-      const protectedResponse = await get('/auths/sessions');
+      const protectedResponse = await get('/users/me');
       expect(protectedResponse.status).toBe(503);
       expect(protectedResponse.body).toMatchObject({
         success: false,
@@ -403,14 +405,18 @@ describe('backend foundation through the real application', () => {
   it('delivers one uniquely addressed queue job to the local inbox and cleans only that mail/job', async () => {
     const { producer, queue, environment } = current();
     const recipient = `b2-${randomUUID()}@omnidine.test`;
-    let job: Job<OTPJobData> | undefined;
+    let job: Job<AuthNotificationJobData> | undefined;
     try {
-      job = await producer.sendMailOTP({
-        email: recipient,
-        otp: '123456',
-        ttl: 60,
-        userId: new Types.ObjectId(),
-      });
+      const { EmailVerificationStore } = await import(
+        'src/modules/auth/challenges/email-verification.store'
+      );
+      if (!application) throw new Error('The test application is unavailable');
+      const challenge = await application
+        .get(EmailVerificationStore)
+        .issue({ email: recipient, userId: new Types.ObjectId().toHexString() });
+      if (challenge.status !== 'issued' || !challenge.notification)
+        throw new Error('The smoke challenge was not issued');
+      job = await producer.enqueue(challenge.notification);
       const deadline = Date.now() + 10_000;
       let ids: string[] = [];
       while (Date.now() < deadline) {

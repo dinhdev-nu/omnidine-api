@@ -1,0 +1,18 @@
+export const AUTH_POLICY = {
+  bcryptCost: 12,
+  accessMaxAgeSeconds: 900,
+  sessionAgeSeconds: 86_400,
+  rememberSessionAgeSeconds: 604_800,
+  otpAgeSeconds: 300,
+  otpMaxAttempts: 5,
+  sendCooldownSeconds: 60,
+  resetSessionAgeSeconds: 900,
+  resetGrantAgeSeconds: 900,
+  loginIpWindowMs: 300_000,
+  loginIpLimit: 30,
+  loginEmailWindowMs: 900_000,
+  loginEmailLimit: 10,
+  sendWindowMs: 900_000,
+  sendIpLimit: 20,
+  sendEmailLimit: 3,
+} as const;

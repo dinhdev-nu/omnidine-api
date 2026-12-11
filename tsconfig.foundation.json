@@ -13,7 +13,8 @@
     "src/config/*.ts",
     "src/infrastructure/**/*.ts",
     "src/modules/orders/**/*.ts",
-    "src/modules/auth/notifications/**/*.ts",
+    "src/modules/auth/**/*.ts",
+    "src/modules/users/**/*.ts",
     "test/unit/**/*.ts",
     "test/integration/**/*.ts"
   ],

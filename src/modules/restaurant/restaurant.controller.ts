@@ -33,10 +33,11 @@ import {
 import { Types } from "mongoose";
 import { RESTAURANT_ROLE } from "src/common/constants/restaurant-role.constant";
 import { ROLE } from "src/common/constants/role.constant";
-import { CurrentUser, RestaurantRoles, Roles } from 'src/common/decorators';
+import { RestaurantRoles, Roles } from 'src/common/decorators';
+import { CurrentActor as CurrentUser } from 'src/modules/auth/decorators/current-actor.decorator';
 import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { SlugValidationPipe } from "src/common/pipes/slug.pipe";
-import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
+import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import {
 	AddRestaurantGalleryImageDto,
 	CreateRestaurantDto,
@@ -144,7 +145,7 @@ export class RestaurantController {
 	@Post()
 	async createRestaurant(
 		@Body() dto: CreateRestaurantDto,
-		@CurrentUser("sub", ObjectIdPipe) ownerId: Types.ObjectId,
+		@CurrentUser("userId", ObjectIdPipe) ownerId: Types.ObjectId,
 	) {
 		return this.restaurantService.create(dto, ownerId);
 	}
@@ -174,12 +175,12 @@ export class RestaurantController {
 	@ApiInternalServerErrorResponse({ description: "Lỗi nội bộ máy chủ." })
 	@Get()
 	async getRestaurantsByOwner(
-		@CurrentUser() user: AccessTokenPayload,
+		@CurrentUser() user: AuthActor,
 		@Query() query: OwnerRestaurantListQueryDto,
 	) {
-		const ownerId = user.system_role === ROLE.ADMIN && query.owner_id
+		const ownerId = user.systemRole === ROLE.ADMIN && query.owner_id
 			? new Types.ObjectId(query.owner_id)
-			: new Types.ObjectId(user.sub);
+			: new Types.ObjectId(user.userId);
 
 		return this.restaurantService.getRestaurantsByOwner(ownerId, {
 			page: query.page,
@@ -217,7 +218,7 @@ export class RestaurantController {
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER, RESTAURANT_ROLE.STAFF)
 	async getRestaurantDetail(
 		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
-		@CurrentUser("sub", ObjectIdPipe) userId: Types.ObjectId,
+		@CurrentUser("userId", ObjectIdPipe) userId: Types.ObjectId,
 	) {
 		return this.restaurantService.getRestaurantDetails(restaurantId, userId);
 	}
@@ -248,7 +249,7 @@ export class RestaurantController {
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateRestaurant(
 		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
-		@CurrentUser("sub", ObjectIdPipe) userId: Types.ObjectId,
+		@CurrentUser("userId", ObjectIdPipe) userId: Types.ObjectId,
 		@Body() dto: UpdateRestaurantDto,
 	): Promise<UpdatedResponseDto> {
 		await this.restaurantService.updateRestaurant(dto, restaurantId, userId);

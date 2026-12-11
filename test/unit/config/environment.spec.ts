@@ -21,7 +21,6 @@ function baseEnvironment(): Record<string, unknown> {
     OTP_HASH_SECRET: 'unit-otp-hash-secret',
     JWT_ACCESS_TTL: '15m',
     JWT_REFRESH_SECRET: 'unit-refresh-secret',
-    JWT_REFRESH_TTL: '7d',
     LOG_LEVEL: 'error',
     LOG_DIR: 'unused-unit-log-path',
     LOG_FILE_NAME: 'unit',

@@ -32,10 +32,11 @@ import { Request } from "express";
 import { Types } from "mongoose";
 import { RESTAURANT_ROLE, RestaurantRole } from "src/common/constants/restaurant-role.constant";
 import { ROLE } from "src/common/constants/role.constant";
-import { CurrentUser, RequireRestaurant, RestaurantRoles, Roles } from 'src/common/decorators';
+import { RequireRestaurant, RestaurantRoles, Roles } from 'src/common/decorators';
+import { CurrentActor as CurrentUser } from 'src/modules/auth/decorators/current-actor.decorator';
 import { RESTAURANT_ROLE_INJECT } from "src/common/guards/restaurant-auth.guard";
 import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
-import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
+import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import { CreateStaffDto } from "./dto/create-staff.dto";
 import {
     CreateStaffPayloadDto,
@@ -194,12 +195,12 @@ export class StaffController {
     async getStaffDetail(
         @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
-        @CurrentUser() user: AccessTokenPayload,
+        @CurrentUser() user: AuthActor,
         @Req() req: Request,
     ) {
         return this.staffService.getStaffDetail(restaurantId, staffId, {
             requesterRole: this.getRequesterRole(req),
-            requesterUserId: this.toObjectId(user.sub),
+            requesterUserId: this.toObjectId(user.userId),
         });
     }
 
@@ -388,7 +389,7 @@ export class StaffController {
     async updateStaffAvatar(
         @Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
         @Param("staff_id", ObjectIdPipe) staffId: Types.ObjectId,
-        @CurrentUser() user: AccessTokenPayload,
+        @CurrentUser() user: AuthActor,
         @Body() dto: UpdateStaffAvatarDto,
         @Req() req: Request,
     ) {
@@ -400,7 +401,7 @@ export class StaffController {
         return this.staffService.updateAvatar(
             restaurantId,
             staffId,
-            this.toObjectId(user.sub),
+            this.toObjectId(user.userId),
             dto.avatar_url,
             isBypassCheck,
         );

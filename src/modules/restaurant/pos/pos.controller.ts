@@ -12,11 +12,12 @@ import {
     ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { ROLE } from "src/common/constants/role.constant";
-import { CurrentUser, Roles } from 'src/common/decorators';
+import { Roles } from 'src/common/decorators';
+import { CurrentActor as CurrentUser } from 'src/modules/auth/decorators/current-actor.decorator';
 import { SlugValidationPipe } from "src/common/pipes/slug.pipe";
 import { swWrap } from "src/common/swagger/api-response.util";
 import { PosService } from "./pos.service";
-import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
+import type { AuthActor } from 'src/modules/auth/types/auth.types';
 
 const BUSINESS_ROLE_ENUM = ["owner", "admin", "staff"];
 
@@ -118,7 +119,7 @@ export class PosController {
     @Get("/:slug/pos/init")
     async initPos(
         @Param("slug", SlugValidationPipe) slug: string,
-        @CurrentUser() user: AccessTokenPayload,
+        @CurrentUser() user: AuthActor,
     ) {
         return this.posService.init(slug, user);
     }

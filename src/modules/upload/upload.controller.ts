@@ -25,7 +25,7 @@ import {
 import { swWrap } from 'src/common/swagger/api-response.util';
 import { FileSizeValidationPipe } from 'src/common/pipes/file-size.pipe';
 import { FileTypeValidationPipe } from 'src/common/pipes/file-type.pipe';
-import { CurrentUser } from 'src/common/decorators';
+import { CurrentActor as CurrentUser } from 'src/modules/auth/decorators/current-actor.decorator';
 import { UploadEnabledGuard } from './guards/upload-enabled.guard';
 
 const uploadedFileSchema = {
@@ -79,7 +79,7 @@ export class UploadController {
       new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     file: Express.Multer.File,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser('userId') userId: string,
   ) {
     return this.uploadService.upload(file, userId);
   }
@@ -113,7 +113,7 @@ export class UploadController {
       new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     files: Express.Multer.File[],
-    @CurrentUser('sub') userId: string,
+    @CurrentUser('userId') userId: string,
   ) {
     return this.uploadService.multipleUpload(files, userId);
   }
@@ -156,7 +156,7 @@ export class UploadController {
       new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     file: Express.Multer.File,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser('userId') userId: string,
   ) {
     return this.uploadService.replaceUpload(imgUrl, file, userId);
   }

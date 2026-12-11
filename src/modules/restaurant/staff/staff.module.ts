@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { INJECTION_TOKEN } from 'src/common/constants/injection-token.constant';
-import { AuthModule } from 'src/modules/auth/auth.module';
+import { UsersPersistenceModule } from 'src/modules/users/persistence/users-persistence.module';
 import { OrderRepository } from 'src/modules/order/repositories/order.repository';
 import { Order, OrderSchema } from 'src/modules/order/schemas/order.schema';
 import { StaffRepository } from './repositories/staff.repository';
@@ -11,7 +11,7 @@ import { StaffService } from './staff.service';
 
 @Module({
   imports: [
-    AuthModule,
+    UsersPersistenceModule,
     MongooseModule.forFeature([
       { name: Staff.name, schema: StaffSchema },
       { name: Order.name, schema: OrderSchema },

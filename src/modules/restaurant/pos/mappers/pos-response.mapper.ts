@@ -1,16 +1,16 @@
-import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
+import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import type { RestaurantReadModel } from '../../schemas/restaurant.schema';
 import type { StaffReadModel } from '../../staff/schemas/staff.schema';
 import { toStaffPermissionsResponse } from '../../staff/mappers/staff-response.mapper';
 
 export function toPosResponse(
-  user: AccessTokenPayload,
+  user: AuthActor,
   restaurant: RestaurantReadModel,
   staff: StaffReadModel | null,
   role: 'owner' | 'admin' | 'staff',
 ) {
   return {
-    user: { id: user.sub.toString(), system_role: user.system_role },
+    user: { id: user.userId.toString(), system_role: user.systemRole },
     business_role: role,
     current_staff: staff
       ? {
