@@ -5,6 +5,7 @@ import {
   MAX_ORDER_ITEM_QUANTITY,
   MIN_ORDER_ITEM_QUANTITY,
   ORDER_ITEM_STATUS,
+  ORDER_LIMITS,
 } from '../order.constants';
 import type { OrderItemStatus } from '../order.constants';
 
@@ -56,7 +57,8 @@ export class OrderItem {
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 2000),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, ORDER_LIMITS.notes),
   })
   declare notes: string | null;
 
@@ -77,7 +79,8 @@ export class OrderItem {
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 2000),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, ORDER_LIMITS.reason),
   })
   declare cancel_reason: string | null;
 

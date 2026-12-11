@@ -59,7 +59,7 @@ Schema/index/fixture tăng dần cùng feature. `env:indexes` xác thực đúng
 
 `typecheck` kiểm toàn ứng dụng, tests và scripts với TypeScript strict. Lint/format kiểm toàn bộ `src`, `test` và `scripts`; không có ngoại lệ cho module cũ.
 
-Swagger nạp `src/infrastructure/http/openapi.yaml`, đồng bộ byte với `../docs/openapi.yaml` khi có bộ tài liệu. YAML và template email được đóng gói thành runtime assets khi build. Contract mô tả toàn bộ API đích; runtime chỉ đăng ký các feature đã triển khai. Module BE cũ chưa refactor đã được gỡ; API B6–B8 được bổ sung theo từng đợt.
+Swagger nạp `src/infrastructure/http/openapi.yaml`, đồng bộ byte với `../docs/openapi.yaml` khi có bộ tài liệu. YAML và template email được đóng gói thành runtime assets khi build. Contract mô tả toàn bộ API đích; runtime chỉ đăng ký các feature đã triển khai. Module BE cũ chưa refactor đã được gỡ; API B7–B8 được bổ sung theo từng đợt.
 
 JSON tối đa 1 MiB; multipart tối đa 6 MiB, mỗi file tối đa 5 MiB; field/part bị giới hạn theo input của route. JSON quá sâu bị từ chối trước khi transform. Timeout HTTP 10 giây có thể xảy ra sau khi lệnh ghi đã gửi xuống DB; caller phải đối soát theo contract. Redis/queue tự kết nối lại khi dependency phục hồi; startup và lệnh gọi vẫn có deadline hữu hạn. Shutdown hooks đóng HTTP, worker/queue, Redis, Mongo và email; `SHUTDOWN_TIMEOUT_MS` mặc định 10000. `TRUST_PROXY=false` mặc định; chỉ khai báo IP/CIDR proxy tin cậy khi triển khai qua proxy.
 
@@ -81,7 +81,7 @@ Invoke-RestMethod 'http://localhost:3000/auths/refresh-token' -Method Post -Cont
 
 `GET/PATCH /users/me` chỉ đọc/sửa profile hiện tại; PATCH cho phép `full_name` và `phone`, với `phone=null` để xóa. Đổi mật khẩu cần access token và mật khẩu cũ; khôi phục dùng `/auths/forgot-password` → `/auths/reset-password/verify-otp` → `/auths/reset-password`. OTP hết hạn sau 5 phút, tối đa 5 lần thử, gửi lại sau 60 giây. Reset session/grant sống 15 phút; grant chỉ dùng một lần. Đổi/reset mật khẩu thu hồi tất cả phiên. Nếu reset trả `503 RECOVERY_RESTART`, bắt đầu lại recovery; refresh lỗi giữ nguyên cookie, riêng `409 REFRESH_CONFLICT` cần đối soát với yêu cầu refresh đang chạy.
 
-Schema/index User và Session được khởi tạo trước khi ứng dụng nhận request. Bộ integration Auth chạy HTTP thật với Mongo replica set, Redis/Lua, BullMQ và email inbox; kiểm thêm refresh race, password CAS, account lock và transaction rollback. Các module nghiệp vụ còn lại tiếp tục theo B6–B8.
+Schema/index User và Session được khởi tạo trước khi ứng dụng nhận request. Bộ integration Auth chạy HTTP thật với Mongo replica set, Redis/Lua, BullMQ và email inbox; kiểm thêm refresh race, password CAS, account lock và transaction rollback. Các module nghiệp vụ còn lại tiếp tục theo B7–B8.
 
 ## Restaurants, Staff và tenant access — B4
 
@@ -91,7 +91,7 @@ PATCH nhà hàng ghi hồ sơ, giờ hiển thị và rates nguyên tử; `null`
 
 Owner mời tài khoản đã verified qua `/restaurants/{restaurantId}/staff`. Người nhận xem `/users/me/invitations` rồi accept/decline với `expected_version`; pending chưa có quyền vận hành. Withdraw/deactivate/reactivate dùng version Membership, chỉ reactivate khi đã có consent; tên hiển thị lấy từ hồ sơ User hiện hành. Invite/accept/reactivate tranh chấp với archive qua cùng revision Restaurant.
 
-Quota ghi private chạy sau auth/tenant access, tách theo actor, nhà hàng và operation; `THROTTLE_PRIVATE_MUTATION_TTL=60000` và `THROTTLE_PRIVATE_MUTATION_LIMIT=120` là mặc định có thể cấu hình. HTTP integration kiểm isolation, consent/version, no-op, archive/open Order, rollback và race trên Mongo replica set thật. Orders hiện có persistence và truy vấn cần cho B4–B5; API tạo/vận hành Order, Payments/POS/Reports/Admin/Media được triển khai tiếp ở B6–B8.
+Quota ghi private chạy sau auth/tenant access, tách theo actor, nhà hàng và operation; `THROTTLE_PRIVATE_MUTATION_TTL=60000` và `THROTTLE_PRIVATE_MUTATION_LIMIT=120` là mặc định có thể cấu hình. HTTP integration kiểm isolation, consent/version, no-op, archive/open Order, rollback và race trên Mongo replica set thật. Payments và các API tổng hợp POS/Reports/Admin/Media được triển khai tiếp ở B7–B8.
 
 ## Menu và Tables — B5
 
@@ -99,4 +99,14 @@ Owner quản lý category, món và bàn theo tenant. Staff đọc menu/bàn và
 
 Bàn có số duy nhất trong nhà hàng và QR UUID v4 duy nhất. PATCH chỉ sửa thông tin bàn; toggle nhận giá trị `is_active` đích và chỉ chạy khi bàn rảnh, không có active Order. Đổi QR yêu cầu `expected_qr_code`, dùng CAS và giữ nguyên Order đang mở. API active-order đọc bàn và Order cùng snapshot, kiểm đúng nhà hàng, bàn và trạng thái trước khi trả đầy đủ Order.
 
-Ba API public cung cấp hồ sơ nhà hàng, menu và ngữ cảnh quét QR. Nhà hàng chưa publish hoặc đã archive trả 404; đóng nhận đơn hoặc bị suspended vẫn hiển thị dữ liệu cùng lý do không nhận đơn. Menu public chỉ gồm category active và món chưa archive, giữ món unavailable để hiển thị. Response dùng whitelist và không công khai owner, active Order hoặc thông tin khách. Policy nhận đơn dùng chung phân biệt POS với QR; việc tạo Order được triển khai ở B6.
+Ba API public cung cấp hồ sơ nhà hàng, menu và ngữ cảnh quét QR. Nhà hàng chưa publish hoặc đã archive trả 404; đóng nhận đơn hoặc bị suspended vẫn hiển thị dữ liệu cùng lý do không nhận đơn. Menu public chỉ gồm category active và món chưa archive, giữ món unavailable để hiển thị. Response dùng whitelist và không công khai owner, active Order hoặc thông tin khách. Policy nhận đơn dùng chung phân biệt POS với QR.
+
+## Orders — B6
+
+`POST /restaurants/{restaurantId}/orders` tạo POS confirmed/unpaid; dine-in gắn bàn active/rảnh, takeaway không gửi `table_id`. `POST /public/orders` dùng QR hiện hành để tạo yêu cầu dine-in pending. Server lấy actor, giá món, tên món và rates; mỗi dòng có ID riêng và snapshot. Claim bàn và insert Order nằm trong cùng transaction, có revision Restaurant để tranh chấp với archive.
+
+Giữ nguyên `request_id` UUID v4 và payload khi retry tạo đơn. Request mới trả 201; cùng key/actor/payload trả 200 với `idempotent=true`. POS replay trả Order hiện hành sau khi kiểm quyền hiện tại. QR replay dùng hash binding cũ và chỉ trả acknowledgment tạo ban đầu, kể cả sau rotate, hủy đơn hoặc bàn có lượt mới. Đổi payload hoặc actor trên cùng key trả conflict. Mất response hoặc lỗi đọc đối soát cần giữ ý định cũ; không tự sinh key mới.
+
+Đọc/list Order theo tenant, với filter ngày theo Asia/Ho_Chi_Minh; Owner vẫn đọc lịch sử nhà hàng đã archive. Confirm, thêm/sửa/progress/hủy món, hủy Order và discount nhận `expected_version`. Mutation có ghi tăng version đúng một lần; edit no-op hợp lệ không ghi, stale no-op vẫn conflict. Item chỉ tiến một bước pending → preparing → ready → served trên Order confirmed/unpaid. Staff hủy item pending hoặc reject QR pending; Owner có thêm quyền hủy item preparing/ready và Order confirmed chưa served. Discount chỉ Owner, dùng none/fixed/percent với lý do.
+
+Tiền tính bằng helper Orders duy nhất từ snapshot. Dòng thêm mới lấy giá hiện hành và giữ tax/service rates của Order; giảm quantity hoặc hủy món làm discount cũ không hợp lệ sẽ rollback, không tự clamp/xóa discount. Hủy cả Order giữ items/totals và release đúng `active_order_id` trong transaction; sai pointer trả conflict và giữ toàn bộ dữ liệu. Đóng nhận đơn, ẩn menu hoặc suspend không cản xử lý phần đã nhận; suspend và catalog không còn bán chặn tăng khối lượng. Checkout thuộc B7.

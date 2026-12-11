@@ -201,7 +201,7 @@ export async function authTestApp(): Promise<AuthTestApp> {
     },
     async clearIpQuotas() {
       // The suite is serialized and deletes only its loopback technical counters, never a DB/keyspace.
-      for (const name of ['auth-send', 'auth-login']) {
+      for (const name of ['global', 'auth-send', 'auth-login']) {
         const key = `omnidine:throttle:${name}:${createHash('sha256').update(`${name}:ip:127.0.0.1`).digest('hex')}`;
         await redis.client.del(key, `${key}:block`);
       }

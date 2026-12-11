@@ -4,6 +4,7 @@ import { APP_CURRENCY } from 'src/config/business.constants';
 import { hasCodePointLength } from 'src/infrastructure/validation/code-point-length';
 import {
   MAX_ORDER_ITEMS,
+  ORDER_LIMITS,
   ORDER_DISCOUNT_TYPE,
   ORDER_PAYMENT_STATUS,
   ORDER_SOURCE,
@@ -117,21 +118,24 @@ export class Order {
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 120),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, ORDER_LIMITS.customerName),
   })
   declare customer_name: string | null;
 
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 30),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, ORDER_LIMITS.customerPhone),
   })
   declare customer_phone: string | null;
 
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 2000),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, ORDER_LIMITS.notes),
   })
   declare notes: string | null;
 
@@ -240,7 +244,8 @@ export class Order {
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 2000),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, ORDER_LIMITS.reason),
   })
   declare cancel_reason: string | null;
 
@@ -250,7 +255,8 @@ export class Order {
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 2000),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, ORDER_LIMITS.reason),
   })
   declare discount_reason: string | null;
 
