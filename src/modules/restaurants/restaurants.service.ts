@@ -8,14 +8,19 @@ import { MenuItemRepository } from 'src/modules/menu/persistence/menu-item.repos
 import { OrderRepository } from 'src/modules/orders/persistence/order.repository';
 import { rateUnits } from 'src/modules/orders/domain/order-totals';
 import { isValidOperatingHours } from './domain/operating-hours';
+import { evaluateReceiving } from './domain/receiving-policy';
 import type { CreateRestaurantDto } from './dto/create-restaurant.dto';
 import type { ListRestaurantsQueryDto } from './dto/list-restaurants-query.dto';
 import type { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { RestaurantRepository } from './persistence/restaurant.repository';
 import type { RestaurantProfileChanges } from './persistence/restaurant.repository';
 import type { RestaurantRecord } from './persistence/restaurant.schema';
-import { toRestaurantResponse } from './restaurant-response.mapper';
-import type { RestaurantPageResponse, RestaurantResponse } from './restaurant-response.mapper';
+import { toPublicRestaurantResponse, toRestaurantResponse } from './restaurant-response.mapper';
+import type {
+  PublicRestaurantResponse,
+  RestaurantPageResponse,
+  RestaurantResponse,
+} from './restaurant-response.mapper';
 import { RESTAURANT_LIMITS } from './restaurant.constants';
 
 function missingRestaurant(): ApiException {
@@ -60,6 +65,25 @@ export class RestaurantsService {
 
   async checkSlug(slug: string): Promise<{ slug: string; available: boolean }> {
     return { slug, available: !(await this.database(() => this.restaurants.findBySlug(slug))) };
+  }
+
+  async getPublic(slug: string): Promise<PublicRestaurantResponse> {
+    return this.database(async () => {
+      const restaurant = await this.restaurants.findBySlug(slug);
+      if (!restaurant || restaurant.deleted_at !== null || !restaurant.is_published)
+        throw missingRestaurant();
+      const hasSaleableItems = await this.menu.hasSaleableItems(restaurant._id);
+      return toPublicRestaurantResponse(
+        restaurant,
+        evaluateReceiving({
+          channel: 'qr',
+          isPublished: restaurant.is_published,
+          acceptsOrders: restaurant.accepts_orders,
+          platformStatus: restaurant.platform_status,
+          hasSaleableItems,
+        }),
+      );
+    });
   }
 
   async listOwned(userId: string, query: ListRestaurantsQueryDto): Promise<RestaurantPageResponse> {

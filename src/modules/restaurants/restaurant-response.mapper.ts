@@ -1,5 +1,6 @@
 import { APP_CURRENCY, BUSINESS_TIMEZONE } from 'src/config/business.constants';
 import type { HoursSlot } from './domain/operating-hours';
+import type { OrderingResult } from './domain/receiving-policy';
 import type { RestaurantRecord } from './persistence/restaurant.schema';
 import type { PlatformStatus } from './restaurant.constants';
 
@@ -46,6 +47,49 @@ export interface WorkspaceResponse {
 export interface WorkspacePageResponse {
   data: WorkspaceResponse[];
   pagination: RestaurantPageResponse['pagination'];
+}
+
+export interface PublicRestaurantResponse {
+  id: string;
+  name: string;
+  slug: string;
+  address: string;
+  city: string;
+  phone: string | null;
+  description: string | null;
+  logo_url: string | null;
+  operating_hours: HoursSlot[] | null;
+  currency: typeof APP_CURRENCY;
+  tax_rate: number;
+  service_charge_rate: number;
+  ordering: OrderingResult;
+}
+
+export function toPublicRestaurantResponse(
+  restaurant: RestaurantRecord,
+  ordering: OrderingResult,
+): PublicRestaurantResponse {
+  return {
+    id: restaurant._id.toHexString(),
+    name: restaurant.name,
+    slug: restaurant.slug,
+    address: restaurant.address,
+    city: restaurant.city,
+    phone: restaurant.phone,
+    description: restaurant.description,
+    logo_url: restaurant.logo_url,
+    operating_hours:
+      restaurant.operating_hours?.map((slot) => ({
+        day: slot.day,
+        is_closed: slot.is_closed,
+        ...(slot.open_time === undefined ? {} : { open_time: slot.open_time }),
+        ...(slot.close_time === undefined ? {} : { close_time: slot.close_time }),
+      })) ?? null,
+    currency: APP_CURRENCY,
+    tax_rate: restaurant.tax_rate,
+    service_charge_rate: restaurant.service_charge_rate,
+    ordering,
+  };
 }
 
 export function toRestaurantResponse(restaurant: RestaurantRecord): RestaurantResponse {

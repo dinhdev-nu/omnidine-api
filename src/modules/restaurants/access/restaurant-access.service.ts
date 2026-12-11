@@ -49,7 +49,16 @@ export class RestaurantAccessService {
         membershipId = membership._id.toHexString();
       }
 
-      if (role === 'staff' && capabilities.some((value) => value !== 'operations:access')) {
+      if (
+        role === 'staff' &&
+        capabilities.some(
+          (value) =>
+            value !== 'operations:access' &&
+            value !== 'menu:read' &&
+            value !== 'menu:availability' &&
+            value !== 'tables:read',
+        )
+      ) {
         throw new ApiException(403, ERROR_CODES.FORBIDDEN, 'This action requires the owner.');
       }
       if (restaurant.deleted_at !== null && capabilities.includes('operations:access')) {

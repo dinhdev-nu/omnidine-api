@@ -281,3 +281,5 @@ OrderSchema.index(
 OrderSchema.index({ restaurant_id: 1, created_at: -1, _id: -1 });
 OrderSchema.index({ restaurant_id: 1, status: 1, created_at: -1 });
 OrderSchema.index({ restaurant_id: 1, cancelled_at: 1 });
+
+export type OrderRecord = Order;
