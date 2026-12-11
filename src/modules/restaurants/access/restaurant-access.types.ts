@@ -6,6 +6,11 @@ export type RestaurantCapability =
   | 'restaurant:read'
   | 'restaurant:manage'
   | 'staff:manage'
+  | 'menu:read'
+  | 'menu:manage'
+  | 'menu:availability'
+  | 'tables:read'
+  | 'tables:manage'
   | 'operations:access';
 
 export interface RestaurantAccessContext {

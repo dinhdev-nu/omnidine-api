@@ -37,3 +37,8 @@ export interface ApiSuccessResponse<T> {
 export function requestPath(request: Pick<Request, 'originalUrl' | 'url'>): string {
   return (request.originalUrl || request.url || '/').split('?')[0].slice(0, 2048);
 }
+
+export function requestLogPath(request: Pick<Request, 'originalUrl' | 'url'>): string {
+  // Guard/parser failures may be logged before a route template is available.
+  return requestPath(request).replace(/(\/public\/tables\/)[^/]+/giu, '$1:qrCode');
+}

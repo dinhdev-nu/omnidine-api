@@ -5,6 +5,7 @@ import { Model, Types } from 'mongoose';
 import type { ClientSession } from 'mongoose';
 import { ORDER_STATUS } from '../order.constants';
 import { Order } from './order.schema';
+import type { OrderRecord } from './order.schema';
 
 @Injectable()
 export class OrderRepository implements OnModuleInit {
@@ -23,5 +24,25 @@ export class OrderRepository implements OnModuleInit {
       .session(session)
       .exec();
     return order !== null;
+  }
+
+  async findOpenByIdInTable(
+    orderId: Types.ObjectId,
+    restaurantId: Types.ObjectId,
+    tableId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<OrderRecord | null> {
+    return this.orders
+      .findOne({
+        _id: orderId,
+        restaurant_id: restaurantId,
+        table_id: tableId,
+        order_type: 'dine_in',
+        status: { $in: [ORDER_STATUS.PENDING, ORDER_STATUS.CONFIRMED] },
+        payment_status: 'unpaid',
+      })
+      .session(session ?? null)
+      .lean<OrderRecord>()
+      .exec();
   }
 }

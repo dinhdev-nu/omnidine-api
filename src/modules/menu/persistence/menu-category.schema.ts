@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Schema as MongooseSchema, Types } from 'mongoose';
 import { hasCodePointLength } from 'src/infrastructure/validation/code-point-length';
+import { MENU_LIMITS } from '../menu.constants';
 
 @Schema({
   collection: 'menu_categories',
@@ -18,14 +19,15 @@ export class MenuCategory {
     type: String,
     required: true,
     trim: true,
-    validate: (value: unknown): boolean => hasCodePointLength(value, 1, 120),
+    validate: (value: unknown): boolean => hasCodePointLength(value, 1, MENU_LIMITS.categoryName),
   })
   declare name: string;
 
   @Prop({
     type: String,
     default: null,
-    validate: (value: unknown): boolean => value === null || hasCodePointLength(value, 0, 2000),
+    validate: (value: unknown): boolean =>
+      value === null || hasCodePointLength(value, 0, MENU_LIMITS.description),
   })
   declare description: string | null;
 
@@ -34,7 +36,7 @@ export class MenuCategory {
     required: true,
     default: 0,
     min: 0,
-    max: 99999,
+    max: MENU_LIMITS.sortOrder,
     validate: Number.isSafeInteger,
   })
   declare sort_order: number;

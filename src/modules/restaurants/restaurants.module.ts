@@ -6,6 +6,7 @@ import { StaffPersistenceModule } from 'src/modules/staff/persistence/staff-pers
 import { RestaurantsAccessModule } from './access/restaurants-access.module';
 import { RestaurantsPersistenceModule } from './persistence/restaurants-persistence.module';
 import { RestaurantsController } from './restaurants.controller';
+import { PublicRestaurantsController } from './public-restaurants.controller';
 import { RestaurantsService } from './restaurants.service';
 import { WorkspaceController } from './workspace.controller';
 import { WorkspaceService } from './workspace.service';
@@ -18,7 +19,7 @@ import { WorkspaceService } from './workspace.service';
     MenuPersistenceModule,
     OrdersPersistenceModule,
   ],
-  controllers: [RestaurantsController, WorkspaceController],
+  controllers: [RestaurantsController, PublicRestaurantsController, WorkspaceController],
   providers: [RestaurantsService, WorkspaceService, NoQueryGuard],
 })
 export class RestaurantsModule {}

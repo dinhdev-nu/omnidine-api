@@ -15,6 +15,6 @@ import { MenuItem, MenuItemSchema } from './menu-item.schema';
     ]),
   ],
   providers: [MenuCategoryRepository, MenuItemRepository],
-  exports: [MenuItemRepository],
+  exports: [MenuCategoryRepository, MenuItemRepository],
 })
 export class MenuPersistenceModule {}
