@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppConfigModule } from './config/config.module';
 import { HealthModule } from './infrastructure/health/health.module';
-import { ApplicationLifecycleService } from './infrastructure/http/application-lifecycle.service';
 import { ApiExceptionFilter } from './infrastructure/http/filters/api-exception.filter';
 import { HttpLoggingInterceptor } from './infrastructure/http/interceptors/http-logging.interceptor';
 import { RequestTimeoutInterceptor } from './infrastructure/http/interceptors/request-timeout.interceptor';
@@ -28,6 +27,7 @@ import { SystemRoleGuard } from './common/guards/system-role.guard';
 @Module({
   imports: [
     AppConfigModule,
+    // Keep logging before I/O globals so its shutdown completion hook runs after theirs.
     LoggingModule,
     MongoModule,
     RedisModule,
@@ -41,7 +41,6 @@ import { SystemRoleGuard } from './common/guards/system-role.guard';
     UploadModule,
   ],
   providers: [
-    ApplicationLifecycleService,
     CorrelationIdMiddleware,
     ApiExceptionFilter,
     HttpLoggingInterceptor,

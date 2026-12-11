@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { deepStrictEqual } from 'node:assert';
 import { once } from 'node:events';
 import { join } from 'node:path';
 
@@ -43,11 +44,15 @@ describe('application signal lifecycle', () => {
         { env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true },
       );
       let output = '';
+      let errorOutput = '';
       child.stdout?.setEncoding('utf8');
       child.stdout?.on('data', (chunk: string) => {
         output += chunk;
       });
-      child.stderr?.resume();
+      child.stderr?.setEncoding('utf8');
+      child.stderr?.on('data', (chunk: string) => {
+        errorOutput = `${errorOutput}${chunk}`.slice(-6000);
+      });
       try {
         await waitForMessage(child, 'started');
         if (mode === 'unavailable') {
@@ -55,7 +60,8 @@ describe('application signal lifecycle', () => {
           child.send('disconnect');
           await disconnected;
         }
-        const exited = once(child, 'exit');
+        // The process can exit before the parent has received its final stdout/stderr chunks.
+        const exited = once(child, 'close');
         const started = performance.now();
         // Windows does not deliver POSIX SIGTERM; emit the same Node signal event through IPC.
         if (process.platform === 'win32') child.send('omnidine.shutdown');
@@ -68,11 +74,17 @@ describe('application signal lifecycle', () => {
               deadline = setTimeout(() => reject(new Error('Shutdown did not finish')), 12_000);
             }),
           ]);
+          const safeErrors = errorOutput
+            .replace(/\b(?:mongodb(?:\+srv)?|rediss?):\/\/[^\s"'<>]+/giu, '[REDACTED]')
+            .replace(/\b(?:Bearer|Basic)\s+[^\s,;"']+/giu, '[REDACTED]');
+          const diagnostic = `Shutdown output:\n${output.slice(-6000)}\nStderr:\n${safeErrors}`;
           expect(performance.now() - started).toBeLessThan(12_000);
-          expect(output.includes('application.stopped')).toBe(true);
-          expect(output.includes('shutdown deadline exceeded')).toBe(false);
+          deepStrictEqual(output.includes('application.stopped'), true, diagnostic);
+          deepStrictEqual(output.includes('shutdown deadline exceeded'), false, diagnostic);
+          deepStrictEqual(output.includes('Error happened during shutdown'), false, diagnostic);
           // Windows TerminateProcess reports code 1 after Nest re-sends the completed signal.
-          expect(result).toEqual(process.platform === 'win32' ? [1, null] : [null, 'SIGTERM']);
+          deepStrictEqual(result[0], process.platform === 'win32' ? 1 : null, diagnostic);
+          deepStrictEqual(result[1], process.platform === 'win32' ? null : 'SIGTERM', diagnostic);
         } finally {
           if (deadline) clearTimeout(deadline);
         }

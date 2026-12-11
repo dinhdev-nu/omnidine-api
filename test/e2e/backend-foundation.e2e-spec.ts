@@ -211,18 +211,58 @@ describe('backend foundation through the real application', () => {
 
   afterAll(async () => {
     if (!application) return;
-    await application.close();
-    if (!state) return;
-    expect(workerClosed).toBe(true);
-    expect(state.worker.isRunning()).toBe(false);
-    expect(state.queue.closing).toBeDefined();
-    await state.queue.closing;
-    expect(state.mongo.readyState).toBe(0);
-    expect(state.redis.client.status).toBe('end');
-    expect(state.server.listening).toBe(false);
-    await expect(
-      fetch(`${state.baseUrl}/health`, { signal: AbortSignal.timeout(1000) }),
-    ).rejects.toThrow();
+    if (!state) {
+      await application.close();
+      return;
+    }
+    const closingState = state;
+    const queueClient = await closingState.queue.client;
+    const { AppLoggerService } = await import('src/infrastructure/logging/logger.service');
+    const { InboxEmailTransport } = await import('src/infrastructure/email/inbox-email.transport');
+    const logger = application.get(AppLoggerService);
+    const inbox = application.get(InboxEmailTransport);
+    let inboxClosed = false;
+    const stoppedStates: unknown[] = [];
+    const inboxObserver = jest.spyOn(inbox, 'onApplicationShutdown').mockImplementation(() => {
+      InboxEmailTransport.prototype.onApplicationShutdown.call(inbox);
+      inboxClosed = true;
+    });
+    const markerObserver = jest.spyOn(logger, 'log').mockImplementation((message, ...metadata) => {
+      if (metadata.some((entry) => isRecord(entry) && entry.event === 'application.stopped')) {
+        stoppedStates.push({
+          httpListening: closingState.server.listening,
+          mongoReadyState: closingState.mongo.readyState,
+          redisStatus: closingState.redis.client.status,
+          queueStatus: queueClient.status,
+          workerClosed,
+          workerRunning: closingState.worker.isRunning(),
+          inboxClosed,
+        });
+      }
+      AppLoggerService.prototype.log.call(logger, message, ...metadata);
+    });
+    try {
+      await application.close();
+      expect(stoppedStates).toEqual([
+        {
+          httpListening: false,
+          mongoReadyState: 0,
+          redisStatus: 'end',
+          queueStatus: 'end',
+          workerClosed: true,
+          workerRunning: false,
+          inboxClosed: true,
+        },
+      ]);
+      expect(closingState.queue.closing).toBeDefined();
+      await closingState.queue.closing;
+      await expect(
+        fetch(`${closingState.baseUrl}/health`, { signal: AbortSignal.timeout(1000) }),
+      ).rejects.toThrow();
+    } finally {
+      markerObserver.mockRestore();
+      inboxObserver.mockRestore();
+    }
   }, 15_000);
 
   it('returns raw public probes and preserves correlation IDs on the real listener', async () => {
