@@ -13,17 +13,16 @@ import { MongoModule } from './infrastructure/mongo/mongo.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
 import { IpThrottleGuard } from './infrastructure/throttling/ip-throttle.guard';
+import { ActorMutationThrottleGuard } from './infrastructure/throttling/actor-mutation-throttle.guard';
 import { ThrottlingModule } from './infrastructure/throttling/throttling.module';
 import { AuthModule } from './modules/auth/auth.module';
-import { OrderModule } from './modules/order/order.module';
-import { PaymentModule } from './modules/payment/payment.module';
-import { RestaurantModule } from './modules/restaurant/restaurant.module';
-import { UploadModule } from './modules/upload/upload.module';
 import { AccountSessionGuard } from './modules/auth/guards/account-session.guard';
 import { UsersModule } from './modules/users/users.module';
-import { PermissionGuard } from './common/guards/permission.guard';
-import { RestaurantAuthGuard } from './common/guards/restaurant-auth.guard';
 import { SystemRoleGuard } from './modules/auth/guards/system-role.guard';
+import { RestaurantsModule } from './modules/restaurants/restaurants.module';
+import { RestaurantsAccessModule } from './modules/restaurants/access/restaurants-access.module';
+import { RestaurantAccessGuard } from './modules/restaurants/access/restaurant-access.guard';
+import { StaffModule } from './modules/staff/staff.module';
 
 @Module({
   imports: [
@@ -37,10 +36,9 @@ import { SystemRoleGuard } from './modules/auth/guards/system-role.guard';
     HealthModule,
     AuthModule,
     UsersModule,
-    RestaurantModule,
-    OrderModule,
-    PaymentModule,
-    UploadModule,
+    RestaurantsAccessModule,
+    RestaurantsModule,
+    StaffModule,
   ],
   providers: [
     CorrelationIdMiddleware,
@@ -48,13 +46,11 @@ import { SystemRoleGuard } from './modules/auth/guards/system-role.guard';
     HttpLoggingInterceptor,
     RequestTimeoutInterceptor,
     ResponseEnvelopeInterceptor,
-    RestaurantAuthGuard,
-    PermissionGuard,
     { provide: APP_GUARD, useExisting: IpThrottleGuard },
     { provide: APP_GUARD, useExisting: AccountSessionGuard },
     { provide: APP_GUARD, useExisting: SystemRoleGuard },
-    { provide: APP_GUARD, useExisting: RestaurantAuthGuard },
-    { provide: APP_GUARD, useExisting: PermissionGuard },
+    { provide: APP_GUARD, useExisting: RestaurantAccessGuard },
+    { provide: APP_GUARD, useExisting: ActorMutationThrottleGuard },
     { provide: APP_PIPE, useFactory: createValidationPipe },
     { provide: APP_INTERCEPTOR, useExisting: HttpLoggingInterceptor },
     { provide: APP_INTERCEPTOR, useExisting: RequestTimeoutInterceptor },

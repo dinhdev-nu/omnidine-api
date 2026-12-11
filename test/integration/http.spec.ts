@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { IsBoolean, IsString } from 'class-validator';
 import { agent as request } from 'supertest';
+import { Types } from 'mongoose';
 import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { RawResponse } from 'src/infrastructure/http/decorators/raw-response.decorator';
 import { PaginationQueryDto } from 'src/infrastructure/http/dto/pagination-query.dto';
@@ -22,19 +23,6 @@ class EchoDto {
 
   @IsBoolean()
   enabled!: boolean;
-}
-
-class LegacyConflict extends HttpException {
-  readonly errorCode = 'CONFLICT_001';
-  readonly details = {
-    reason: 'STALE_VERSION',
-    current_version: 5,
-    password: 'secret',
-  };
-
-  constructor() {
-    super('Old service conflict', 409);
-  }
 }
 
 @Controller('foundation')
@@ -56,21 +44,18 @@ class FoundationController {
   }
 
   @Get('id/:id')
-  id(@Param('id', ObjectIdPipe) id: unknown): unknown {
+  id(@Param('id', ObjectIdPipe) id: Types.ObjectId): Types.ObjectId {
     return id;
   }
 
   @Get('error')
   error(): never {
-    throw new ApiException(409, ERROR_CODES.CONFLICT, 'Order changed.', {
-      reason: 'STALE_VERSION',
-      current_version: 5,
-    });
-  }
-
-  @Get('legacy')
-  legacy(): never {
-    throw new LegacyConflict();
+    throw new ApiException(
+      409,
+      ERROR_CODES.CONFLICT,
+      'Order changed.',
+      Object.assign({ reason: 'STALE_VERSION', current_version: 5 }, { password: 'secret' }),
+    );
   }
 
   @Get('unsafe')
@@ -236,20 +221,18 @@ describe('HTTP foundation pipeline', () => {
     expect(result.text).not.toContain('secret');
   });
 
-  it('normalizes new and legacy conflicts with only canonical detail fields', async () => {
-    for (const path of ['error', 'legacy']) {
-      const result = await request(app.getHttpServer())
-        .get(`/foundation/${path}?token=secret`)
-        .expect(409);
-      expect(result.body).toMatchObject({
-        success: false,
-        errorCode: ERROR_CODES.CONFLICT,
-        path: `/foundation/${path}`,
-        details: { reason: 'STALE_VERSION', current_version: 5 },
-      });
-      expect(result.body).not.toHaveProperty('details.password');
-      expect(result.text).not.toContain('secret');
-    }
+  it('normalizes canonical conflicts and strips non-contract detail fields', async () => {
+    const result = await request(app.getHttpServer())
+      .get('/foundation/error?token=secret')
+      .expect(409);
+    expect(result.body).toMatchObject({
+      success: false,
+      errorCode: ERROR_CODES.CONFLICT,
+      path: '/foundation/error',
+      details: { reason: 'STALE_VERSION', current_version: 5 },
+    });
+    expect(result.body).not.toHaveProperty('details.password');
+    expect(result.text).not.toContain('secret');
   });
 
   it('does not expose unknown framework/provider error payloads, path queries or logs', async () => {

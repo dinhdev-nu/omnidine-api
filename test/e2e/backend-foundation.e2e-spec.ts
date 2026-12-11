@@ -278,7 +278,7 @@ describe('backend foundation through the real application', () => {
     expectProbe(readiness, 'ok');
   });
 
-  it('keeps the global auth guard enabled on a protected legacy route', async () => {
+  it('keeps the global auth guard enabled on the self-profile route', async () => {
     const response = await get('/users/me');
     expect(response.status).toBe(401);
     expect(response.allowOrigin).toBe(allowedOrigin());

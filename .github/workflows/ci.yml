@@ -61,6 +61,9 @@ jobs:
       - name: Initialize test replica set
         run: pnpm env:init --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
 
+      - name: Prepare feature indexes
+        run: pnpm env:indexes --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+
       - name: Check test dependencies and inbox
         run: pnpm env:check --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
 

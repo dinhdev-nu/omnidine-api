@@ -14,7 +14,3 @@ export const ERROR_CODES = {
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
-
-export function isErrorCode(value: unknown): value is ErrorCode {
-  return Object.values(ERROR_CODES).some((code) => code === value);
-}

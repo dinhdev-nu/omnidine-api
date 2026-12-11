@@ -2,7 +2,7 @@ import { Catch, HttpException } from '@nestjs/common';
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import type { Response } from 'express';
 import { AppLoggerService } from '../../logging/logger.service';
-import { ERROR_CODES, isErrorCode } from '../constants/error-codes';
+import { ERROR_CODES } from '../constants/error-codes';
 import type { ErrorCode } from '../constants/error-codes';
 import { ApiException } from '../exceptions/api.exception';
 import { ensureCorrelationId } from '../middleware/correlation-id.middleware';
@@ -138,12 +138,10 @@ export class ApiExceptionFilter implements ExceptionFilter<unknown> {
       );
     }
     const fallback = defaultError(status);
-    // Legacy exceptions remain usable without importing feature or common code.
-    const publicError = error instanceof HttpException && isRecord(error) ? error : undefined;
-    const legacyCode = publicError?.errorCode;
-    const legacyDetails = safeDetails(publicError?.details);
-    const errorCode = isErrorCode(legacyCode) ? legacyCode : fallback.code;
-    const details = legacyDetails ?? (fallback.reason ? { reason: fallback.reason } : null);
+    const errorCode = error instanceof ApiException ? error.errorCode : fallback.code;
+    const details =
+      (error instanceof ApiException ? safeDetails(error.details) : null) ??
+      (fallback.reason ? { reason: fallback.reason } : null);
     const envelope: ApiErrorResponse = {
       success: false,
       errorCode,

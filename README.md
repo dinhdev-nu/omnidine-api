@@ -11,6 +11,8 @@ pnpm env:setup --output-dir $localEnvDir
 pnpm env:up
 pnpm env:init --profile demo --env-file "$localEnvDir/demo.env"
 pnpm env:init --profile test --env-file "$localEnvDir/test.env"
+pnpm env:indexes --profile demo --env-file "$localEnvDir/demo.env"
+pnpm env:indexes --profile test --env-file "$localEnvDir/test.env"
 pnpm env:check --profile demo --env-file "$localEnvDir/demo.env"
 pnpm env:check --profile test --env-file "$localEnvDir/test.env"
 pnpm env:start --profile demo --env-file "$localEnvDir/demo.env"
@@ -49,15 +51,15 @@ pnpm env:reset --profile demo --env-file "$localEnvDir/demo.env" --confirm omnid
 pnpm env:stop
 ```
 
-B1 chưa seed schema nghiệp vụ đích; schema/index/fixture tăng dần cùng feature từ B2. Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật; upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
+Schema/index/fixture tăng dần cùng feature. `env:indexes` xác thực đúng DB/replica set demo/test, tạo index của các feature đã triển khai và gỡ đúng index unique `employee_code` của Staff cũ khi định nghĩa khớp; không xóa dữ liệu. Chạy sau `env:init` và trước khi khởi động API trên DB đã từng chạy BE cũ. Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật; upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
 
 ## Khung BE và kiểm tra — B2
 
 `src/config` chứa cấu hình có kiểu và validation khi bootstrap. `src/infrastructure` chứa HTTP/Swagger, logging JSON stdout có redaction, Mongo, Redis, BullMQ, throttle, email, storage và health; hạ tầng không import feature. Helper tiền/policy thuần thuộc `src/modules/orders/domain`; producer/processor/template email thuộc `src/modules/auth/notifications`.
 
-`typecheck` biên dịch toàn ứng dụng theo cấu hình hiện tại, kiểm strict riêng phần khung đã chuyển bằng `tsconfig.foundation.json`, và kiểm scripts. Lint/format chỉ kiểm phần khung cùng tests/scripts; module legacy được chuyển sang strict theo từng đợt. B2 chưa nghiệm thu toàn bộ API nghiệp vụ.
+`typecheck` kiểm toàn ứng dụng, tests và scripts với TypeScript strict. Lint/format kiểm toàn bộ `src`, `test` và `scripts`; không có ngoại lệ cho module cũ.
 
-Swagger nạp `src/infrastructure/http/openapi.yaml`, đồng bộ byte với `../docs/openapi.yaml` khi có bộ tài liệu. YAML và template email được đóng gói thành runtime assets khi build. Contract mô tả API đích; route nghiệp vụ còn chuyển tiếp cho tới B9.
+Swagger nạp `src/infrastructure/http/openapi.yaml`, đồng bộ byte với `../docs/openapi.yaml` khi có bộ tài liệu. YAML và template email được đóng gói thành runtime assets khi build. Contract mô tả toàn bộ API đích; runtime chỉ đăng ký các feature đã triển khai. Module BE cũ chưa refactor đã được gỡ; API B5–B8 được bổ sung theo từng đợt.
 
 JSON tối đa 1 MiB; multipart tối đa 6 MiB, mỗi file tối đa 5 MiB; field/part bị giới hạn theo input của route. JSON quá sâu bị từ chối trước khi transform. Timeout HTTP 10 giây có thể xảy ra sau khi lệnh ghi đã gửi xuống DB; caller phải đối soát theo contract. Redis/queue tự kết nối lại khi dependency phục hồi; startup và lệnh gọi vẫn có deadline hữu hạn. Shutdown hooks đóng HTTP, worker/queue, Redis, Mongo và email; `SHUTDOWN_TIMEOUT_MS` mặc định 10000. `TRUST_PROXY=false` mặc định; chỉ khai báo IP/CIDR proxy tin cậy khi triển khai qua proxy.
 
@@ -80,3 +82,13 @@ Invoke-RestMethod 'http://localhost:3000/auths/refresh-token' -Method Post -Cont
 `GET/PATCH /users/me` chỉ đọc/sửa profile hiện tại; PATCH cho phép `full_name` và `phone`, với `phone=null` để xóa. Đổi mật khẩu cần access token và mật khẩu cũ; khôi phục dùng `/auths/forgot-password` → `/auths/reset-password/verify-otp` → `/auths/reset-password`. OTP hết hạn sau 5 phút, tối đa 5 lần thử, gửi lại sau 60 giây. Reset session/grant sống 15 phút; grant chỉ dùng một lần. Đổi/reset mật khẩu thu hồi tất cả phiên. Nếu reset trả `503 RECOVERY_RESTART`, bắt đầu lại recovery; refresh lỗi giữ nguyên cookie, riêng `409 REFRESH_CONFLICT` cần đối soát với yêu cầu refresh đang chạy.
 
 Schema/index User và Session được khởi tạo trước khi ứng dụng nhận request. Bộ integration Auth chạy HTTP thật với Mongo replica set, Redis/Lua, BullMQ và email inbox; kiểm thêm refresh race, password CAS, account lock và transaction rollback. Các module nghiệp vụ còn lại tiếp tục theo B4–B8.
+
+## Restaurants, Staff và tenant access — B4
+
+User active/verified tạo nhiều nhà hàng; Owner lấy từ session. `/restaurants` là danh sách sở hữu, có filter `archived=exclude|only|all`; `/users/me/restaurants` hợp nhất ownership và membership active đã chấp nhận, phân trang và không trùng. Admin không có quyền tenant nếu thiếu ownership/membership thật.
+
+PATCH nhà hàng ghi hồ sơ, giờ hiển thị và rates nguyên tử; `null` chỉ xóa field nullable, field không gửi giữ nguyên. Publish và nhận đơn là hai action độc lập; bật cần catalog bán hợp lệ, không bắt buộc bàn hoặc giờ mở cửa. Archive giữ lịch sử/slug, tắt hai cờ, chỉ thực hiện khi không còn Order pending/confirmed; transaction ghi revision chung với việc tạo Order để chặn race.
+
+Owner mời tài khoản đã verified qua `/restaurants/{restaurantId}/staff`. Người nhận xem `/users/me/invitations` rồi accept/decline với `expected_version`; pending chưa có quyền vận hành. Withdraw/deactivate/reactivate dùng version Membership, chỉ reactivate khi đã có consent; tên hiển thị lấy từ hồ sơ User hiện hành. Invite/accept/reactivate tranh chấp với archive qua cùng revision Restaurant.
+
+Quota ghi private chạy sau auth/tenant access, tách theo actor, nhà hàng và operation; `THROTTLE_PRIVATE_MUTATION_TTL=60000` và `THROTTLE_PRIVATE_MUTATION_LIMIT=120` là mặc định có thể cấu hình. HTTP integration kiểm isolation, consent/version, no-op, archive/open Order, rollback và race trên Mongo replica set thật. Menu/Orders hiện chỉ có persistence cần cho B4; API Menu/Tables/Orders/Payments/POS/Reports/Admin/Media được triển khai tiếp ở B5–B8.

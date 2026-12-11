@@ -9,14 +9,6 @@
     "noEmit": true,
     "incremental": false
   },
-  "include": [
-    "src/config/*.ts",
-    "src/infrastructure/**/*.ts",
-    "src/modules/orders/**/*.ts",
-    "src/modules/auth/**/*.ts",
-    "src/modules/users/**/*.ts",
-    "test/unit/**/*.ts",
-    "test/integration/**/*.ts"
-  ],
+  "include": ["src/**/*.ts", "test/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

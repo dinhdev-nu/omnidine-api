@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { THROTTLER_SKIP } from '@nestjs/throttler/dist/throttler.constants';
 import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 import { AppConfigService } from 'src/config/config.service';
@@ -36,14 +35,12 @@ export class IpThrottleGuard implements CanActivate {
     const targets = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(SKIP_THROTTLE_KEY, targets)) return true;
     const throttling = this.config.throttler;
-    if (!this.reflector.getAllAndOverride<boolean>(`${THROTTLER_SKIP}global`, targets)) {
-      await this.enforce(context, {
-        name: 'global',
-        limit: throttling.limit,
-        ttl: throttling.ttl,
-        blockDuration: throttling.block_duration,
-      });
-    }
+    await this.enforce(context, {
+      name: 'global',
+      limit: throttling.limit,
+      ttl: throttling.ttl,
+      blockDuration: throttling.block_duration,
+    });
     const customName = this.reflector.getAllAndOverride<string>(CUSTOM_NAME, targets);
     if (customName) {
       const limit = this.reflector.getAllAndOverride<number>(CUSTOM_LIMIT, targets);
@@ -57,7 +54,7 @@ export class IpThrottleGuard implements CanActivate {
         ttl,
         blockDuration: this.reflector.getAllAndOverride<number>(CUSTOM_BLOCK, targets) ?? 0,
       });
-    } else if (!this.reflector.getAllAndOverride<boolean>(`${THROTTLER_SKIP}default`, targets)) {
+    } else {
       await this.enforce(context, {
         name: 'default',
         limit: throttling.default_limit,
