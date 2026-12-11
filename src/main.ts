@@ -27,6 +27,8 @@ export async function createApplication(): Promise<NestExpressApplication> {
 
   const correlation = app.get(CorrelationIdMiddleware);
   app.use(correlation.use.bind(correlation));
+  // Parser failures must retain CORS headers so browser clients can read their error envelope.
+  app.enableCors({ ...config.corsOptions, exposedHeaders: ['X-Correlation-ID', 'Retry-After'] });
   app.use(helmet());
   app.use(
     '/api-docs',
@@ -57,7 +59,6 @@ export async function createApplication(): Promise<NestExpressApplication> {
     next();
   });
   app.use(json({ limit: '1mb', strict: true }));
-  app.enableCors({ ...config.corsOptions, exposedHeaders: ['X-Correlation-ID', 'Retry-After'] });
   const server: unknown = app.getHttpServer();
   if (!(server instanceof Server)) throw new Error('An HTTP server is required');
   server.requestTimeout = 10_000;

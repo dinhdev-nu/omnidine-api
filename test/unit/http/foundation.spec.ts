@@ -73,6 +73,16 @@ describe('HTTP foundation primitives', () => {
     }
   });
 
+  it('rejects deeply nested unknown JSON before the transformer can exhaust its stack', async () => {
+    const payload: unknown = JSON.parse('{"nested":'.repeat(6000) + 'null' + '}'.repeat(6000));
+    await expect(
+      createValidationPipe().transform(payload, { type: 'body', metatype: PaginationQueryDto }),
+    ).rejects.toMatchObject({
+      errorCode: ERROR_CODES.VALIDATION,
+      details: { reason: 'INVALID_PAYLOAD' },
+    });
+  });
+
   it('reports HTTP timeout as an unknown result rather than an assumed rollback', async () => {
     jest.useFakeTimers();
     try {

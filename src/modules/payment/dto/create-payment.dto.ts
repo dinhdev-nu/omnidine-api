@@ -3,7 +3,6 @@ import { Types } from 'mongoose';
 import {
   IsEnum,
   IsIn,
-  IsMongoId,
   IsNotEmpty,
   IsNumber,
   IsOptional,

@@ -1,9 +1,8 @@
 import { IS_PUBLIC_KEY } from 'src/infrastructure/http/decorators/public.decorator';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
-import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { INJECTION_TOKEN } from 'src/common/constants/injection-token.constant';
 
 import { UnauthorizedException } from '../exceptions';
 import { ERROR_CODE } from '../constants/error-code.constant';

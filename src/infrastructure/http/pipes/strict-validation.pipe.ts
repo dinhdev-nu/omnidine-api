@@ -17,12 +17,23 @@ function fieldErrors(errors: ValidationError[], parent = ''): [string, string[]]
   });
 }
 
-function rejectReservedKeys(input: unknown): void {
-  const pending: unknown[] = [input];
+// Canonical request schemas have at most three nested containers; leave ample headroom for DTOs.
+// Bound unknown input before class-transformer recursively visits properties ahead of whitelisting.
+const MAX_REQUEST_CONTAINER_DEPTH = 32;
+
+function rejectUnsafeShape(input: unknown): void {
+  const pending: { value: unknown; depth: number }[] = [{ value: input, depth: 1 }];
   const visited = new WeakSet<object>();
   while (pending.length) {
-    const value = pending.pop();
-    if (typeof value !== 'object' || value === null || visited.has(value)) continue;
+    const current = pending.pop();
+    if (!current) break;
+    const { value, depth } = current;
+    if (typeof value !== 'object' || value === null) continue;
+    if (depth > MAX_REQUEST_CONTAINER_DEPTH || visited.has(value)) {
+      throw new ApiException(400, ERROR_CODES.VALIDATION, 'Invalid request payload.', {
+        reason: 'INVALID_PAYLOAD',
+      });
+    }
     visited.add(value);
     for (const key of Object.keys(value)) {
       // Nest/class-transformer silently remove these keys before whitelist validation.
@@ -32,14 +43,14 @@ function rejectReservedKeys(input: unknown): void {
         });
       }
       const child: unknown = Reflect.get(value, key);
-      pending.push(child);
+      pending.push({ value: child, depth: depth + 1 });
     }
   }
 }
 
 class StrictValidationPipe extends ValidationPipe {
   override async transform(value: unknown, metadata: ArgumentMetadata): Promise<unknown> {
-    rejectReservedKeys(value);
+    rejectUnsafeShape(value);
     return super.transform(value, metadata);
   }
 }

@@ -17,7 +17,16 @@ function errorStatus(error: unknown): number {
   if (error instanceof HttpException) return error.getStatus();
   if (isRecord(error)) {
     if (error.type === 'entity.too.large') return 413;
-    if (error.type === 'entity.parse.failed') return 400;
+    // Normalize known body-parser input failures to the contract's invalid-payload response.
+    // An arbitrary provider error's status field must never determine the HTTP status.
+    switch (error.type) {
+      case 'entity.parse.failed':
+      case 'charset.unsupported':
+      case 'encoding.unsupported':
+      case 'request.aborted':
+      case 'request.size.invalid':
+        return 400;
+    }
   }
   return 500;
 }
@@ -124,8 +133,9 @@ export class ApiExceptionFilter implements ExceptionFilter<unknown> {
     const status = errorStatus(error);
     const fallback = defaultError(status);
     // Legacy exceptions remain usable without importing feature or common code.
-    const legacyCode = isRecord(error) ? error.errorCode : undefined;
-    const legacyDetails = isRecord(error) ? safeDetails(error.details) : null;
+    const publicError = error instanceof HttpException && isRecord(error) ? error : undefined;
+    const legacyCode = publicError?.errorCode;
+    const legacyDetails = safeDetails(publicError?.details);
     const errorCode = isErrorCode(legacyCode) ? legacyCode : fallback.code;
     const details = legacyDetails ?? (fallback.reason ? { reason: fallback.reason } : null);
     const envelope: ApiErrorResponse = {

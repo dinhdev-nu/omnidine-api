@@ -1,7 +1,7 @@
 import type { MongoReadModel } from 'src/common/repositories/mongo-read-model.type';
 // restaurant.schema.ts
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, HydratedDocument, Query, Types } from 'mongoose';
+import { HydratedDocument, Query, Types } from 'mongoose';
 
 export class DayHours {
   open: string;

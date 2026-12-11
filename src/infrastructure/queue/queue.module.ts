@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Global, Module } from '@nestjs/common';
 import { AppConfigService } from 'src/config/config.service';
+import { redisRetryDelay } from '../redis/redis-retry-delay';
 
 @Global()
 @Module({
@@ -15,9 +16,11 @@ import { AppConfigService } from 'src/config/config.service';
           password: config.database.redisPassword || undefined,
           db: config.database.redisDb,
           connectTimeout: config.database.connectTimeoutMs,
+          disconnectTimeout: 0,
           maxRetriesPerRequest: null,
           enableOfflineQueue: false,
-          retryStrategy: (attempt: number) => (attempt <= 3 ? attempt * 200 : null),
+          // Workers reconnect indefinitely; producers enforce their own command deadline.
+          retryStrategy: redisRetryDelay,
         },
         defaultJobOptions: {
           attempts: 2,

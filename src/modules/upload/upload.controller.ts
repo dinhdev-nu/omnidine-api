@@ -148,7 +148,7 @@ export class UploadController {
   })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @Post('replace')
-  @UseInterceptors(BoundedMultipartInterceptor('file'))
+  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['imgUrl']))
   async replaceFile(
     @Body('imgUrl') imgUrl: string,
     @UploadedFile(

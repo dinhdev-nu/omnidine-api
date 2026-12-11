@@ -17,6 +17,7 @@ import type { OTPJobData } from 'src/modules/auth/notifications/auth-notificatio
 interface HttpResult {
   readonly status: number;
   readonly correlationId: string | undefined;
+  readonly allowOrigin: string | undefined;
   readonly body: unknown;
 }
 
@@ -54,10 +55,17 @@ describe('backend foundation through the real application', () => {
     return state;
   }
 
+  function allowedOrigin(): string {
+    const origin = current().environment.values.CORS_ORIGIN?.split(',')[0]?.trim();
+    if (!origin) throw new Error('The dedicated test profile must configure a CORS origin.');
+    return origin;
+  }
+
   async function get(path: string, correlationId?: string): Promise<HttpResult> {
     const response = await fetch(`${current().baseUrl}${path}`, {
       headers: {
         Connection: 'close',
+        Origin: allowedOrigin(),
         ...(correlationId ? { 'X-Correlation-ID': correlationId } : {}),
       },
       signal: AbortSignal.timeout(3000),
@@ -66,6 +74,7 @@ describe('backend foundation through the real application', () => {
     return {
       status: response.status,
       correlationId: response.headers.get('x-correlation-id') ?? undefined,
+      allowOrigin: response.headers.get('access-control-allow-origin') ?? undefined,
       body,
     };
   }
@@ -79,6 +88,7 @@ describe('backend foundation through the real application', () => {
           agent: false,
           headers: {
             'Content-Type': contentType,
+            Origin: allowedOrigin(),
             ...(chunked ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': body.length }),
           },
         },
@@ -93,9 +103,11 @@ describe('backend foundation through the real application', () => {
             try {
               const parsed: unknown = JSON.parse(text);
               const correlation = response.headers['x-correlation-id'];
+              const origin = response.headers['access-control-allow-origin'];
               resolve({
                 status: response.statusCode ?? 0,
                 correlationId: typeof correlation === 'string' ? correlation : undefined,
+                allowOrigin: typeof origin === 'string' ? origin : undefined,
                 body: parsed,
               });
             } catch {
@@ -123,6 +135,7 @@ describe('backend foundation through the real application', () => {
       details: { reason: 'PAYLOAD_TOO_LARGE' },
     });
     expect(result.correlationId).toEqual(expect.any(String));
+    expect(result.allowOrigin).toBe(allowedOrigin());
   }
 
   async function ownMailIds(recipient: string): Promise<string[]> {
@@ -226,12 +239,48 @@ describe('backend foundation through the real application', () => {
   it('keeps the global auth guard enabled on a protected legacy route', async () => {
     const response = await get('/auths/sessions');
     expect(response.status).toBe(401);
+    expect(response.allowOrigin).toBe(allowedOrigin());
     expect(response.body).toMatchObject({
       success: false,
       errorCode: 'AUTH_001',
       path: '/auths/sessions',
       correlationId: response.correlationId,
     });
+  });
+
+  it.each([
+    ['malformed JSON', '{"secret":"do-not-echo"', 'application/json'],
+    ['unsupported charset', '{"secret":"do-not-echo"}', 'application/json; charset=iso-8859-1'],
+  ])(
+    'returns a readable canonical 400 for %s before any feature handler',
+    async (_case, body, contentType) => {
+      const response = await postBytes(Buffer.from(body), contentType);
+      expect(response.status).toBe(400);
+      expect(response.allowOrigin).toBe(allowedOrigin());
+      expect(response.correlationId).toEqual(expect.any(String));
+      expect(response.body).toMatchObject({
+        success: false,
+        errorCode: 'VALIDATION_001',
+        details: { reason: 'INVALID_PAYLOAD' },
+        correlationId: response.correlationId,
+      });
+      expect(JSON.stringify(response.body)).not.toContain('do-not-echo');
+    },
+  );
+
+  it('answers a CORS preflight before parsing or authentication', async () => {
+    const response = await fetch(`${current().baseUrl}/auths/change-password`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: allowedOrigin(),
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type,X-Correlation-ID',
+      },
+      signal: AbortSignal.timeout(3000),
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe(allowedOrigin());
+    expect(response.headers.get('access-control-allow-credentials')).toBe('true');
   });
 
   it('rejects JSON above 1 MiB with Content-Length before reaching a feature handler', async () => {

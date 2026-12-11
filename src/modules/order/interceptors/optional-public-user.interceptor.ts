@@ -2,7 +2,6 @@ import { RedisService } from 'src/infrastructure/redis/redis.service';
 import {
     CallHandler,
     ExecutionContext,
-    Inject,
     Injectable,
     NestInterceptor,
 } from "@nestjs/common";
@@ -10,7 +9,6 @@ import { JwtService } from "@nestjs/jwt";
 import { Request } from "express";
 import { Types } from "mongoose";
 import { Observable } from "rxjs";
-import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import { AppConfigService } from "src/config/config.service";
 import { JWT_BLACKLIST_PREFIX } from "src/modules/auth/auth.service";
 import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';

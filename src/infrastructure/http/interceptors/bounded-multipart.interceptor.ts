@@ -32,7 +32,7 @@ interface BufferedFile {
 }
 
 interface ParsedMultipart {
-  fields: Record<string, string | string[]>;
+  fields: Record<string, string>;
   files: BufferedFile[];
 }
 
@@ -53,6 +53,7 @@ async function parseMultipart(
   storage: IUploadConfig,
   fieldName: string,
   maxFiles: number,
+  scalarFields: ReadonlySet<string>,
 ): Promise<ParsedMultipart> {
   const contentType = request.headers['content-type'];
   if (!contentType || !/^multipart\/form-data(?:;|$)/i.test(contentType)) {
@@ -66,6 +67,9 @@ async function parseMultipart(
         headers: request.headers,
         limits: {
           files: maxFiles,
+          fields: scalarFields.size,
+          // Busboy emits partsLimit when the threshold is reached, including a valid last part.
+          parts: maxFiles + scalarFields.size + 1,
           // The data counter accepts an exact-limit file and rejects the next byte.
           fileSize: fileLimit + 1,
           fieldSize: MULTIPART_BODY_LIMIT,
@@ -75,7 +79,7 @@ async function parseMultipart(
       reject(invalidPayload());
       return;
     }
-    const fields: Record<string, string | string[]> = {};
+    const fields: Record<string, string> = {};
     const files: BufferedFile[] = [];
     const fileStreams = new Set<Readable>();
     let settled = false;
@@ -107,11 +111,15 @@ async function parseMultipart(
     counter.on('error', fail);
     parser.on('error', fail);
     parser.on('filesLimit', () => fail(invalidPayload()));
+    parser.on('fieldsLimit', () => fail(invalidPayload()));
+    parser.on('partsLimit', () => fail(invalidPayload()));
     parser.on('field', (name, value, info) => {
       if (
         settled ||
         info.nameTruncated ||
         info.valueTruncated ||
+        !scalarFields.has(name) ||
+        Object.hasOwn(fields, name) ||
         name === '__proto__' ||
         name === 'constructor' ||
         name === 'prototype'
@@ -119,13 +127,7 @@ async function parseMultipart(
         fail(invalidPayload());
         return;
       }
-      const existing = Object.hasOwn(fields, name) ? fields[name] : undefined;
-      fields[name] =
-        existing === undefined
-          ? value
-          : Array.isArray(existing)
-            ? [...existing, value]
-            : [existing, value];
+      fields[name] = value;
     });
     parser.on('file', (name, stream, info) => {
       fileStreams.add(stream);
@@ -193,7 +195,9 @@ export function BoundedMultipartInterceptor(
   fieldName: string,
   maxFiles = 1,
   multiple = false,
+  scalarFields: readonly string[] = [],
 ): Type<NestInterceptor> {
+  const allowedScalarFields = new Set(scalarFields);
   @Injectable()
   class MultipartInterceptor implements NestInterceptor {
     constructor(
@@ -210,7 +214,13 @@ export function BoundedMultipartInterceptor(
           });
         }
         const request = context.switchToHttp().getRequest<Request>();
-        const parsed = await parseMultipart(request, storage, fieldName, maxFiles);
+        const parsed = await parseMultipart(
+          request,
+          storage,
+          fieldName,
+          maxFiles,
+          allowedScalarFields,
+        );
         const temporaryFiles: string[] = [];
         try {
           const files: Express.Multer.File[] = [];

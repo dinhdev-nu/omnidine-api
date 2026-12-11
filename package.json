@@ -35,7 +35,6 @@
     "validate:openapi": "ts-node --project tsconfig.scripts.json scripts/validate-openapi.ts"
   },
   "dependencies": {
-    "@nestjs-modules/mailer": "^2.1.13",
     "@nestjs/bullmq": "^11.0.4",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.2",
@@ -60,14 +59,10 @@
     "ioredis": "^5.7.0",
     "js-yaml": "4.1.0",
     "mongoose": "^8.17.1",
-    "multer": "2.0.2",
-    "nest-winston": "^1.10.2",
     "nodemailer": "^7.0.6",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "ua-parser-js": "^2.0.9",
-    "winston": "^3.19.0",
-    "winston-daily-rotate-file": "^5.0.0"
+    "ua-parser-js": "^2.0.9"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
@@ -101,7 +96,7 @@
     "ts-node": "^10.9.2",
     "tsc-alias": "1.8.16",
     "tsconfig-paths": "^4.2.0",
-    "typescript": "^5.7.3",
+    "typescript": "5.8.3",
     "typescript-eslint": "^8.20.0"
   },
   "packageManager": "pnpm@10.10.0",

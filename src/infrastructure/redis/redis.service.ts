@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 import { AppConfigService } from 'src/config/config.service';
+import { redisRetryDelay } from './redis-retry-delay';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnApplicationShutdown {
@@ -17,21 +18,36 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
       lazyConnect: true,
       enableOfflineQueue: false,
       connectTimeout: database.connectTimeoutMs,
+      // Forced lifecycle disconnect must not wait for a half-open peer to close.
+      disconnectTimeout: 0,
       commandTimeout: database.redisCommandTimeoutMs,
       maxRetriesPerRequest: 1,
-      retryStrategy: (attempt) => (attempt <= 3 ? attempt * 200 : null),
+      retryStrategy: redisRetryDelay,
     });
     // Connection and command promises report failures; never dump provider errors to stderr.
     this.client.on('error', () => undefined);
   }
 
   async onModuleInit(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await this.client.connect();
-      await this.client.ping();
+      await Promise.race([
+        (async () => {
+          await this.client.connect();
+          await this.client.ping();
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Redis initialization deadline exceeded')),
+            this.config.database.connectTimeoutMs + this.config.database.redisCommandTimeoutMs,
+          );
+        }),
+      ]);
     } catch {
       this.client.disconnect();
       throw new Error('Redis initialization failed');
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 

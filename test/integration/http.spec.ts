@@ -83,6 +83,18 @@ class FoundationController {
     throw new HttpException('provider token=secret', 503);
   }
 
+  @Get('provider-status')
+  providerStatus(): never {
+    throw Object.assign(new Error('provider token=secret'), {
+      status: 401,
+      errorCode: ERROR_CODES.TOKEN_EXPIRED,
+      details: {
+        reason: 'ACCESS_TOKEN_EXPIRED',
+        field_errors: { password: ['provider-secret-value'] },
+      },
+    });
+  }
+
   @Get('raw')
   @RawResponse()
   raw() {
@@ -170,6 +182,58 @@ describe('HTTP foundation pipeline', () => {
     await request(app.getHttpServer()).get('/foundation/query?extra=secret').expect(400);
     const defaults = await request(app.getHttpServer()).get('/foundation/query').expect(200);
     expect(defaults.body).toMatchObject({ data: { page: 1, limit: 20 } });
+  });
+
+  it('returns canonical 400 for a 66 KB unknown JSON tree with 6000 nested objects', async () => {
+    const body = '{"nested":'.repeat(6000) + 'null' + '}'.repeat(6000);
+    expect(Buffer.byteLength(body)).toBe(66004);
+    const result = await request(app.getHttpServer())
+      .post('/foundation/echo')
+      .set('Content-Type', 'application/json')
+      .set('X-Correlation-ID', 'deep-json-request')
+      .send(body)
+      .expect(400);
+    expect(result.body).toMatchObject({
+      success: false,
+      errorCode: ERROR_CODES.VALIDATION,
+      details: { reason: 'INVALID_PAYLOAD' },
+      correlationId: 'deep-json-request',
+    });
+    expect(result.text).not.toContain('RangeError');
+  });
+
+  it('maps unsupported parser charset and content encoding to canonical 400', async () => {
+    const headers = [
+      { 'Content-Type': 'application/json; charset=unknown-omnidine' },
+      { 'Content-Type': 'application/json', 'Content-Encoding': 'compress' },
+    ];
+    for (const header of headers) {
+      const result = await request(app.getHttpServer())
+        .post('/foundation/echo')
+        .set(header)
+        .set('X-Correlation-ID', 'parser-rejection')
+        .send('{"name":"a","enabled":false}')
+        .expect(400);
+      expect(result.body).toMatchObject({
+        success: false,
+        errorCode: ERROR_CODES.VALIDATION,
+        details: { reason: 'INVALID_PAYLOAD' },
+        correlationId: 'parser-rejection',
+      });
+    }
+  });
+
+  it('does not treat an unknown provider error status as an HTTP authentication failure', async () => {
+    const result = await request(app.getHttpServer())
+      .get('/foundation/provider-status?token=secret')
+      .expect(500);
+    expect(result.body).toMatchObject({
+      success: false,
+      errorCode: ERROR_CODES.INTERNAL,
+      details: null,
+      path: '/foundation/provider-status',
+    });
+    expect(result.text).not.toContain('secret');
   });
 
   it('normalizes new and legacy conflicts with only canonical detail fields', async () => {

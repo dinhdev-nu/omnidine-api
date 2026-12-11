@@ -2,7 +2,6 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { FilterQuery, Model, Types, UpdateQuery } from "mongoose";
 import { BaseRepository, IBaseRepository } from "src/common/repositories/base.repository";
-import { Order, OrderDocument } from "src/modules/order/schemas/order.schema";
 import {
     Staff,
     StaffReadModel,

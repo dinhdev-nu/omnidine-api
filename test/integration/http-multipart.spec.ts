@@ -59,7 +59,7 @@ class AsyncUploadGuard implements CanActivate {
 class MultipartController {
   @Post('single')
   @HttpCode(200)
-  @UseInterceptors(BoundedMultipartInterceptor('file'))
+  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['description']))
   async single(
     @UploadedFile() file: Express.Multer.File,
     @Body('description') description: unknown,
@@ -78,10 +78,18 @@ class MultipartController {
   }
 
   @Post('failure')
-  @UseInterceptors(BoundedMultipartInterceptor('file'))
+  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['description']))
   failure(@UploadedFile() file: Express.Multer.File): never {
     service(file.path);
     throw new ForbiddenException();
+  }
+
+  @Post('replace')
+  @HttpCode(200)
+  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['imgUrl']))
+  replace(@UploadedFile() file: Express.Multer.File, @Body('imgUrl') imgUrl: unknown) {
+    service(file.path);
+    return { size: file.size, imgUrl };
   }
 }
 
@@ -168,6 +176,7 @@ describe('bounded multipart parser over real chunked HTTP', () => {
   beforeAll(async () => {
     scratchRoot = resolve(
       process.env.OMNIDINE_STORAGE_TEST_ROOT ??
+        process.env.OMNIDINE_OUTPUT_DIR ??
         join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'test-artifacts', 'omnidine'),
     );
     const repository = resolve(__dirname, '../..');
@@ -394,6 +403,46 @@ describe('bounded multipart parser over real chunked HTTP', () => {
         'x-deny-upload': 'true',
       }),
     ).toMatchObject({ status: 403 });
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it('preserves the legacy replace scalar field and rejects duplicate scalars without accumulation', async () => {
+    const file = { name: 'file', filename: 'small.png', content: Buffer.from('abcd') };
+    const imgUrl = { name: 'imgUrl', content: Buffer.from('https://example.test/old.png') };
+    expect(
+      await chunkedRequest(new URL('/multipart/replace', baseUrl), multipart([file, imgUrl])),
+    ).toMatchObject({
+      status: 200,
+      body: { data: { size: 4, imgUrl: 'https://example.test/old.png' } },
+    });
+    service.mockClear();
+    const duplicateFields = Array.from({ length: 256 }, () => imgUrl);
+    const result = await chunkedRequest(
+      new URL('/multipart/replace', baseUrl),
+      multipart([file, ...duplicateFields]),
+    );
+    expect(result).toMatchObject({
+      status: 400,
+      body: { errorCode: 'VALIDATION_001', details: { reason: 'INVALID_PAYLOAD' } },
+    });
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it('rejects text fields on a file-only route and excess file parts before service writes', async () => {
+    const files = Array.from({ length: 11 }, (_, index) => ({
+      name: 'files',
+      filename: `${index}.png`,
+      content: Buffer.from('abcd'),
+    }));
+    expect(
+      await chunkedRequest(new URL('/multipart/multiple', baseUrl), multipart(files)),
+    ).toMatchObject({ status: 400 });
+    expect(
+      await chunkedRequest(
+        new URL('/multipart/multiple', baseUrl),
+        multipart([{ name: 'description', content: Buffer.from('unknown') }]),
+      ),
+    ).toMatchObject({ status: 400 });
     expect(service).not.toHaveBeenCalled();
   });
 });
