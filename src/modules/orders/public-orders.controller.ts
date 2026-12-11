@@ -1,0 +1,25 @@
+import { Body, Controller, HttpCode, Post, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { Public } from 'src/infrastructure/http/decorators/public.decorator';
+import { NoQueryGuard } from 'src/infrastructure/http/guards/no-query.guard';
+import { CreateQrOrderDto } from './dto/create-qr-order.dto';
+import { OrderCreationService } from './services/order-creation.service';
+import type { QrCreateResponse } from './services/order-creation.service';
+
+@Controller('public/orders')
+@Public()
+@UseGuards(NoQueryGuard)
+export class PublicOrdersController {
+  constructor(private readonly creation: OrderCreationService) {}
+
+  @Post()
+  @HttpCode(201)
+  async create(
+    @Body() dto: CreateQrOrderDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<QrCreateResponse> {
+    const result = await this.creation.createQr(dto);
+    response.status(result.idempotent ? 200 : 201);
+    return result;
+  }
+}

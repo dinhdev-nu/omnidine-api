@@ -25,6 +25,7 @@ import { RestaurantAccessGuard } from './modules/restaurants/access/restaurant-a
 import { StaffModule } from './modules/staff/staff.module';
 import { MenuModule } from './modules/menu/menu.module';
 import { TablesModule } from './modules/tables/tables.module';
+import { OrdersModule } from './modules/orders/orders.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { TablesModule } from './modules/tables/tables.module';
     StaffModule,
     MenuModule,
     TablesModule,
+    OrdersModule,
   ],
   providers: [
     CorrelationIdMiddleware,

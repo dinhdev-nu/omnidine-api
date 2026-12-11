@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import type { ClientSession, FilterQuery } from 'mongoose';
+import type { ClientSession, FilterQuery, PipelineStage } from 'mongoose';
 import type { MenuArchivedFilter } from '../menu.constants';
 import { MenuItem } from './menu-item.schema';
 import type { MenuItemRecord } from './menu-item.schema';
@@ -170,42 +170,77 @@ export class MenuItemRepository implements OnModuleInit {
   async hasSaleableItems(restaurantId: Types.ObjectId, session?: ClientSession): Promise<boolean> {
     const matches = await this.items
       .aggregate<{ _id: Types.ObjectId }>([
-        {
-          $match: {
-            restaurant_id: restaurantId,
-            deleted_at: null,
-            is_available: true,
-            base_price: { $gt: 0, $lte: Number.MAX_SAFE_INTEGER },
-            $expr: { $eq: [{ $mod: ['$base_price', 1] }, 0] },
-          },
-        },
-        {
-          $lookup: {
-            from: 'menu_categories',
-            let: { categoryId: '$category_id', restaurantId: '$restaurant_id' },
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: ['$_id', '$$categoryId'] },
-                      { $eq: ['$restaurant_id', '$$restaurantId'] },
-                      { $eq: ['$is_active', true] },
-                    ],
-                  },
-                },
-              },
-              { $project: { _id: 1 } },
-            ],
-            as: 'category',
-          },
-        },
-        { $match: { 'category.0': { $exists: true } } },
+        ...this.saleablePipeline(restaurantId),
         { $limit: 1 },
         { $project: { _id: 1 } },
       ])
       .session(session ?? null)
       .exec();
     return matches.length > 0;
+  }
+
+  async findSaleableByIds(
+    restaurantId: Types.ObjectId,
+    ids: readonly Types.ObjectId[],
+    session: ClientSession,
+  ): Promise<MenuItemRecord[]> {
+    if (ids.length === 0) return [];
+    return this.items
+      .aggregate<MenuItemRecord>(this.saleablePipeline(restaurantId, ids))
+      .session(session)
+      .exec();
+  }
+
+  async findByIdsInRestaurant(
+    restaurantId: Types.ObjectId,
+    ids: readonly Types.ObjectId[],
+    session: ClientSession,
+  ): Promise<MenuItemRecord[]> {
+    return this.items
+      .find({ restaurant_id: restaurantId, _id: { $in: ids } })
+      .session(session)
+      .lean<MenuItemRecord[]>()
+      .exec();
+  }
+
+  private saleablePipeline(
+    restaurantId: Types.ObjectId,
+    ids?: readonly Types.ObjectId[],
+  ): PipelineStage[] {
+    return [
+      {
+        $match: {
+          ...(ids === undefined ? {} : { _id: { $in: ids } }),
+          restaurant_id: restaurantId,
+          deleted_at: null,
+          is_available: true,
+          base_price: { $gt: 0, $lte: Number.MAX_SAFE_INTEGER },
+          $expr: { $eq: [{ $mod: ['$base_price', 1] }, 0] },
+        },
+      },
+      {
+        $lookup: {
+          from: 'menu_categories',
+          let: { categoryId: '$category_id', restaurantId: '$restaurant_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ['$_id', '$$categoryId'] },
+                    { $eq: ['$restaurant_id', '$$restaurantId'] },
+                    { $eq: ['$is_active', true] },
+                  ],
+                },
+              },
+            },
+            { $project: { _id: 1 } },
+          ],
+          as: 'saleable_category',
+        },
+      },
+      { $match: { 'saleable_category.0': { $exists: true } } },
+      { $project: { saleable_category: 0 } },
+    ];
   }
 }

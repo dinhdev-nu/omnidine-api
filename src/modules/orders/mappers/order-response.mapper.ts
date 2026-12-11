@@ -15,6 +15,33 @@ export interface OrderItemResponse {
   cancel_reason: string | null;
 }
 
+export interface PublicOrderAcknowledgmentResponse {
+  id: string;
+  order_number: string;
+  table: { table_number: string; name: string | null };
+  status: 'pending';
+  total_amount: number;
+  currency: typeof APP_CURRENCY;
+  created_at: string;
+}
+
+export function toPublicOrderAcknowledgment(order: OrderRecord): PublicOrderAcknowledgmentResponse {
+  const acknowledgment = order.creation_ack_snapshot;
+  if (!acknowledgment) throw new Error('The QR creation acknowledgment is unavailable.');
+  return {
+    id: acknowledgment.id.toHexString(),
+    order_number: acknowledgment.order_number,
+    table: {
+      table_number: acknowledgment.table.table_number,
+      name: acknowledgment.table.name,
+    },
+    status: acknowledgment.status,
+    total_amount: acknowledgment.total_amount,
+    currency: acknowledgment.currency,
+    created_at: acknowledgment.created_at.toISOString(),
+  };
+}
+
 export interface OrderResponse {
   id: string;
   restaurant_id: string;

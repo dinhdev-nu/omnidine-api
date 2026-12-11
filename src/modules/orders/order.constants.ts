@@ -37,6 +37,13 @@ export const ORDER_DISCOUNT_TYPE = {
 export const MIN_ORDER_ITEM_QUANTITY = 1;
 export const MAX_ORDER_ITEM_QUANTITY = 99;
 export const MAX_ORDER_ITEMS = 1000;
+export const MAX_ORDER_REQUEST_ITEMS = 100;
+export const ORDER_LIMITS = {
+  customerName: 120,
+  customerPhone: 30,
+  notes: 2000,
+  reason: 500,
+} as const;
 
 export type OrderStatus = (typeof ORDER_STATUS)[keyof typeof ORDER_STATUS];
 export type OrderPaymentStatus = (typeof ORDER_PAYMENT_STATUS)[keyof typeof ORDER_PAYMENT_STATUS];

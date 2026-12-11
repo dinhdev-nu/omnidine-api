@@ -34,8 +34,12 @@ export class TableRepository implements OnModuleInit {
       .exec();
   }
 
-  async findByQr(qrCode: string): Promise<TableRecord | null> {
-    return this.tables.findOne({ qr_code: qrCode }).lean<TableRecord>().exec();
+  async findByQr(qrCode: string, session?: ClientSession): Promise<TableRecord | null> {
+    return this.tables
+      .findOne({ qr_code: qrCode })
+      .session(session ?? null)
+      .lean<TableRecord>()
+      .exec();
   }
 
   async listInRestaurant(
@@ -156,6 +160,22 @@ export class TableRepository implements OnModuleInit {
           active_order_id: null,
         },
         { $set: { status: 'occupied', active_order_id: orderId } },
+        { session },
+      )
+      .exec();
+    return result.matchedCount === 1;
+  }
+
+  async releaseForOrder(
+    id: Types.ObjectId,
+    restaurantId: Types.ObjectId,
+    orderId: Types.ObjectId,
+    session: ClientSession,
+  ): Promise<boolean> {
+    const result = await this.tables
+      .updateOne(
+        { _id: id, restaurant_id: restaurantId, status: 'occupied', active_order_id: orderId },
+        { $set: { status: 'available', active_order_id: null } },
         { session },
       )
       .exec();
