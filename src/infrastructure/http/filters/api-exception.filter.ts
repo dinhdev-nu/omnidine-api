@@ -157,6 +157,7 @@ export class ApiExceptionFilter implements ExceptionFilter<unknown> {
       path: requestLogPath(request),
       statusCode: status,
       errorCode,
+      ...(details ? { reason: details.reason } : {}),
       durationMs: Math.max(
         0,
         Math.round(performance.now() - (request.requestStartedAt ?? performance.now())),

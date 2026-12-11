@@ -57,6 +57,7 @@ export class RestaurantAccessService {
             value !== 'menu:read' &&
             value !== 'menu:availability' &&
             value !== 'orders:read' &&
+            value !== 'payments:read' &&
             value !== 'tables:read',
         )
       ) {
