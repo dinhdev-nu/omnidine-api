@@ -30,6 +30,14 @@ export class UserRepository implements OnModuleInit {
       .exec();
   }
 
+  async findByIds(ids: readonly Types.ObjectId[], session?: ClientSession): Promise<UserRecord[]> {
+    return this.users
+      .find({ _id: { $in: ids } })
+      .session(session ?? null)
+      .lean<UserRecord[]>()
+      .exec();
+  }
+
   async findCredentialsByEmail(email: string): Promise<UserCredentialsRecord | null> {
     return this.users
       .findOne({ email })

@@ -54,7 +54,7 @@ const RATE_SCALE = 1_000_000n;
 const HALF_RATE_SCALE = 500_000n;
 const MAX_SAFE_AMOUNT = BigInt(Number.MAX_SAFE_INTEGER);
 
-function rateUnits(rate: number, exclusiveOne = false): bigint | undefined {
+export function rateUnits(rate: number, exclusiveOne = false): bigint | undefined {
   if (!Number.isFinite(rate) || rate < 0 || rate > 1 || (exclusiveOne && rate === 1)) {
     return undefined;
   }

@@ -44,6 +44,6 @@ import { AUTH_NOTIFICATION_QUEUE } from './notifications/auth-notification-job.t
     AuthNotificationProducer,
     AuthNotificationProcessor,
   ],
-  exports: [AuthService, AccountSessionGuard, SystemRoleGuard],
+  exports: [AccountSessionGuard, SystemRoleGuard],
 })
 export class AuthModule {}

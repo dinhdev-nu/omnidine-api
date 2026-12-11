@@ -1,6 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import type { ArgumentMetadata } from '@nestjs/common';
 import type { ValidationError } from 'class-validator';
+import { Types } from 'mongoose';
 import { ERROR_CODES } from '../constants/error-codes';
 import { ApiException } from '../exceptions/api.exception';
 
@@ -51,6 +52,8 @@ function rejectUnsafeShape(input: unknown): void {
 class StrictValidationPipe extends ValidationPipe {
   override async transform(value: unknown, metadata: ArgumentMetadata): Promise<unknown> {
     rejectUnsafeShape(value);
+    // ObjectId route parameters are parsed by ObjectIdPipe, rather than validated as DTO classes.
+    if (metadata.type === 'param' && metadata.metatype === Types.ObjectId) return value;
     return super.transform(value, metadata);
   }
 }

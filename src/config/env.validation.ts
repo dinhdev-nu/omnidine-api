@@ -116,6 +116,8 @@ export function validate(input: Record<string, unknown>): Record<string, string 
     ['THROTTLE_DEFAULT_TTL', 60_000, 1],
     ['THROTTLE_DEFAULT_LIMIT', 1200, 1],
     ['THROTTLE_DEFAULT_BLOCK_DURATION', 0, 0],
+    ['THROTTLE_PRIVATE_MUTATION_TTL', 60_000, 1],
+    ['THROTTLE_PRIVATE_MUTATION_LIMIT', 120, 1],
   ] as const)
     integer(key, fallback, minimum, 2_147_483_647);
   const transport = choice('EMAIL_TRANSPORT', ['inbox', 'sendgrid'], 'inbox');
@@ -157,6 +159,8 @@ export function validate(input: Record<string, unknown>): Record<string, string 
     'THROTTLE_DEFAULT_TTL',
     'THROTTLE_DEFAULT_LIMIT',
     'THROTTLE_DEFAULT_BLOCK_DURATION',
+    'THROTTLE_PRIVATE_MUTATION_TTL',
+    'THROTTLE_PRIVATE_MUTATION_LIMIT',
   ]) {
     if (values[key] !== undefined) normalized[key] = Number(values[key]);
   }

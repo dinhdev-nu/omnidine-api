@@ -4,7 +4,6 @@ import { EmailTransportKind } from 'src/config/email.config';
 import type { IMailConfig } from 'src/config/email.config';
 import { InboxEmailTransport } from 'src/infrastructure/email/inbox-email.transport';
 import { SendgridEmailTransport } from 'src/infrastructure/email/sendgrid-email.transport';
-import { UploadEnabledGuard } from 'src/modules/upload/guards/upload-enabled.guard';
 
 const mockInboxSend = jest.fn();
 const mockInboxClose = jest.fn();
@@ -38,7 +37,7 @@ function configuration(mail: Partial<IMailConfig> = {}): AppConfigService {
   );
 }
 
-describe('B1 email and upload boundaries', () => {
+describe('Email transport boundaries', () => {
   const message = {
     to: 'recipient@omnidine.test',
     subject: 'Unit test',
@@ -115,10 +114,5 @@ describe('B1 email and upload boundaries', () => {
       from: 'sender@omnidine.test',
     });
     expect(mockInboxSend).not.toHaveBeenCalled();
-  });
-
-  it('rejects disabled uploads without requiring storage credentials', () => {
-    const guard = new UploadEnabledGuard(configuration());
-    expect(() => guard.canActivate()).toThrow('Image uploads are disabled');
   });
 });

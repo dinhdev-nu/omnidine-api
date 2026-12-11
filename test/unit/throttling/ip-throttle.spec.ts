@@ -121,7 +121,7 @@ describe('IP throttle protection', () => {
     expect(increment).not.toHaveBeenCalled();
   });
 
-  it('applies legacy custom route metadata in addition to the global IP quota', async () => {
+  it('applies custom route metadata in addition to the global IP quota', async () => {
     Reflect.defineMetadata('APP:THROTTLER:CUSTOM:NAME', 'login', firstRoute);
     Reflect.defineMetadata('APP:THROTTLER:CUSTOM:LIMIT', 30, firstRoute);
     Reflect.defineMetadata('APP:THROTTLER:CUSTOM:TTL', 300_000, firstRoute);

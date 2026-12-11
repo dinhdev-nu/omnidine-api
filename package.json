@@ -28,11 +28,12 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "ts-node --project tsconfig.scripts.json scripts/test-e2e.ts",
     "typecheck": "tsc --project tsconfig.build.json --noEmit --incremental false && tsc --project tsconfig.foundation.json && tsc --project tsconfig.scripts.json",
-    "lint:check": "eslint \"src/config/*.ts\" \"src/infrastructure/**/*.ts\" \"src/modules/orders/**/*.ts\" \"src/modules/auth/**/*.ts\" \"src/modules/users/**/*.ts\" \"scripts/**/*.ts\" \"test/unit/**/*.ts\" \"test/integration/**/*.ts\" \"test/e2e/**/*.ts\" \"test/helpers/**/*.ts\" src/main.ts src/app.module.ts",
-    "format:check": "prettier --check \"src/config/*.ts\" \"src/infrastructure/**/*.ts\" \"src/modules/orders/**/*.ts\" \"src/modules/auth/**/*.ts\" \"src/modules/users/**/*.ts\" \"scripts/**/*.ts\" \"test/unit/**/*.ts\" \"test/integration/**/*.ts\" \"test/e2e/**/*.ts\" \"test/helpers/**/*.ts\" src/main.ts src/app.module.ts jest.config.ts tsconfig.foundation.json tsconfig.scripts.json .prettierrc package.json nest-cli.json eslint.config.mjs .github/workflows/ci.yml tsconfig.json tsconfig.build.json",
+    "lint:check": "eslint \"src/**/*.ts\" \"scripts/**/*.ts\" \"test/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.ts\" \"test/**/*.ts\" jest.config.ts tsconfig.foundation.json tsconfig.scripts.json .prettierrc package.json nest-cli.json eslint.config.mjs .github/workflows/ci.yml tsconfig.json tsconfig.build.json",
     "test:unit": "jest --config jest.config.ts --selectProjects unit --runInBand",
     "test:integration": "ts-node --project tsconfig.scripts.json scripts/test-integration.ts",
-    "validate:openapi": "ts-node --project tsconfig.scripts.json scripts/validate-openapi.ts"
+    "validate:openapi": "ts-node --project tsconfig.scripts.json scripts/validate-openapi.ts",
+    "env:indexes": "ts-node --project tsconfig.scripts.json -r tsconfig-paths/register scripts/ensure-indexes.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^11.0.4",
@@ -43,7 +44,6 @@
     "@nestjs/mongoose": "^11.0.3",
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/swagger": "^11.2.6",
-    "@nestjs/throttler": "^6.5.0",
     "@sendgrid/mail": "^8.1.6",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.70.4",
