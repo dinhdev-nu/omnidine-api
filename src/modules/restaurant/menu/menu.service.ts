@@ -1,3 +1,4 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { responseCacheKey } from 'src/common/utils/response.util';
 import { toJsonValue } from 'src/common/utils/json.util';
 import {
@@ -17,7 +18,6 @@ import type {
 } from './types/menu-response.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
-import Redis from "ioredis";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import {
@@ -99,8 +99,7 @@ export class MenuService {
 
         private readonly restaurantService: RestaurantService,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-        private readonly redis: Redis,
+        private readonly redisConnection: RedisService,
     ) {}
 
     async createCategory(
@@ -150,7 +149,7 @@ export class MenuService {
 
         let fullList: MenuCategoryListItem[];
 
-        const cached = await this.redis.get(cacheKey);
+        const cached = await this.redisConnection.client.get(cacheKey);
         if (cached) {
             fullList = JSON.parse(cached) as MenuCategoryListItem[];
         } else {
@@ -163,7 +162,7 @@ export class MenuService {
                 return { ...toMenuCategoryResponse(category), item_count: itemCountMap[category._id.toString()] ?? 0 };
             });
 
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 cacheKey,
                 JSON.stringify(fullList),
                 "EX",
@@ -408,7 +407,7 @@ export class MenuService {
             : "";
 
         if (useCache && cacheKey) {
-            const cached = await this.redis.get(cacheKey);
+            const cached = await this.redisConnection.client.get(cacheKey);
             if (cached) {
                 return JSON.parse(cached) as MenuItemListResponse;
             }
@@ -438,7 +437,7 @@ export class MenuService {
         };
 
         if (useCache && cacheKey) {
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 cacheKey,
                 JSON.stringify(response),
                 "EX",
@@ -457,14 +456,14 @@ export class MenuService {
         // cold-cache requests enforce the same tenant boundary.
         const item = await this.getItemOrThrow(resId, itemId);
         const cacheKey = `${CACHE_MENU_ITEM_PREFIX}${resId.toString()}:${itemId.toString()}`;
-        const cached = await this.redis.get(cacheKey);
+        const cached = await this.redisConnection.client.get(cacheKey);
         if (cached) {
             return JSON.parse(cached) as MenuItemResponse;
         }
 
         const mapped = toMenuItemResponse(item);
 
-        await this.redis.set(
+        await this.redisConnection.client.set(
             cacheKey,
             JSON.stringify(mapped),
             "EX",
@@ -534,7 +533,7 @@ export class MenuService {
         });
         if (!ObjectIdUtil.isSameObjectId(currentCategoryId, targetCategoryId)) {
             const targetCatCacheKey = `${CACHE_MENU_ITEMS_PREFIX}${resId.toString()}:${targetCategoryId.toString()}`;
-            await this.redis.del(targetCatCacheKey);
+            await this.redisConnection.client.del(targetCatCacheKey);
         }
         await this.invalidateSearchCaches(resId);
 
@@ -826,7 +825,7 @@ export class MenuService {
         const resId = ObjectIdUtil.toObjectId(restaurant.id, "restaurant_id");
 
         const publicCacheKey = `${CACHE_MENU_PUBLIC_PREFIX}${restaurant.id.toString()}`;
-        const cached = await this.redis.get(publicCacheKey);
+        const cached = await this.redisConnection.client.get(publicCacheKey);
         if (cached) {
             return JSON.parse(cached) as PublicMenuResponse;
         }
@@ -840,7 +839,7 @@ export class MenuService {
         );
         const response = toPublicMenuResponse(restaurant, activeCategories, items);
 
-        await this.redis.set(
+        await this.redisConnection.client.set(
             publicCacheKey,
             JSON.stringify(response),
             "EX",
@@ -866,7 +865,7 @@ export class MenuService {
         const useCache = Boolean(q && q.trim().length > 0 && page === 1);
         const cacheKey = `${CACHE_MENU_ITEM_SEARCH_PREFIX}${resId.toString()}:${q}`;
         if (useCache) {
-            const cached = await this.redis.get(cacheKey);
+            const cached = await this.redisConnection.client.get(cacheKey);
             if (cached) {
                 const parsed = JSON.parse(cached) as PublicMenuSearchResponse;
                 if (parsed.query === q) {
@@ -895,7 +894,7 @@ export class MenuService {
         });
 
         if (useCache) {
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 cacheKey,
                 JSON.stringify(response),
                 "EX",
@@ -1015,8 +1014,8 @@ export class MenuService {
         ttlSeconds: number,
         message: string,
     ): Promise<void> {
-        const count = await this.redis.incr(key);
-        if (count === 1) await this.redis.expire(key, ttlSeconds);
+        const count = await this.redisConnection.client.incr(key);
+        if (count === 1) await this.redisConnection.client.expire(key, ttlSeconds);
 
         if (count > max) {
             throw new TooManyRequestException(
@@ -1029,7 +1028,7 @@ export class MenuService {
     private async invalidateCategoryCaches(
         restaurantId: Types.ObjectId,
     ): Promise<void> {
-        await this.redis.del(
+        await this.redisConnection.client.del(
             `${CACHE_MENU_CATEGORIES_PREFIX}${restaurantId.toString()}`,
             `${CACHE_MENU_PUBLIC_PREFIX}${restaurantId.toString()}`,
         );
@@ -1062,7 +1061,7 @@ export class MenuService {
         }
 
         if (keys.size > 0) {
-            await this.redis.del(...Array.from(keys));
+            await this.redisConnection.client.del(...Array.from(keys));
         }
     }
 
@@ -1071,9 +1070,9 @@ export class MenuService {
     ): Promise<void> {
         // Xóa tất cả search cache cho restaurant này (key pattern: response:v2:menu:search:resId:*)
         const pattern = `${CACHE_MENU_ITEM_SEARCH_PREFIX}${restaurantId.toString()}:*`;
-        const keys = await this.redis.keys(pattern);
+        const keys = await this.redisConnection.client.keys(pattern);
         if (keys.length > 0) {
-            await this.redis.del(...keys);
+            await this.redisConnection.client.del(...keys);
         }
     }
 }

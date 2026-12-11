@@ -1,3 +1,4 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import {
   toTableResponse,
   toTableListResponse,
@@ -22,7 +23,6 @@ import type { CachedTable, TableLookup } from './types/table-cache.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { Connection, Types } from "mongoose";
-import Redis from "ioredis";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import {
@@ -90,8 +90,7 @@ export class TableService {
 
         private readonly restaurantService: RestaurantService,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-        private readonly redis: Redis,
+        private readonly redisConnection: RedisService,
     ) {}
 
     async createTable(
@@ -131,7 +130,7 @@ export class TableService {
             qr_code: null,
         });
 
-        await this.redis.del(`${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`);
+        await this.redisConnection.client.del(`${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`);
 
         return toTableResponse(created);
     }
@@ -153,14 +152,14 @@ export class TableService {
         }
 
         const listKey = `${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`;
-        const cached = await this.redis.get(listKey);
+        const cached = await this.redisConnection.client.get(listKey);
 
         let allTables: TableLookup[];
         if (cached) {
             allTables = JSON.parse(cached) as CachedTable[];
         } else {
             allTables = await this.tableRepository.listByRestaurant(resId);
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 listKey,
                 JSON.stringify(allTables),
                 "EX",
@@ -202,7 +201,7 @@ export class TableService {
         role: RestaurantRole,
     ): Promise<TableDetailOwnerResponseDto | TableDetailStaffResponseDto> {
         const cacheKey = `${CACHE_TABLE_PREFIX}${tableId.toString()}`;
-        const cached = await this.redis.get(cacheKey);
+        const cached = await this.redisConnection.client.get(cacheKey);
 
         let table: TableLookup | null = null;
         if (cached) {
@@ -223,7 +222,7 @@ export class TableService {
         if (!table) {
             table = await this.getTableOrThrow(resId, tableId);
 
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 cacheKey,
                 JSON.stringify(table),
                 "EX",
@@ -311,7 +310,7 @@ export class TableService {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${oldQr}`);
         }
 
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
         return {
             updated: true,
@@ -375,7 +374,7 @@ export class TableService {
         if (table.qr_code) {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${table.qr_code}`);
         }
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
         return {
             unchanged: false,
@@ -424,7 +423,7 @@ export class TableService {
         if (table.qr_code) {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${table.qr_code}`);
         }
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
         return toTableActiveResponse(updated);
     }
@@ -454,7 +453,7 @@ export class TableService {
         }
 
         
-        if (oldQr) await this.redis.del(`${CACHE_TABLE_QR_PREFIX}${oldQr}`);
+        if (oldQr) await this.redisConnection.client.del(`${CACHE_TABLE_QR_PREFIX}${oldQr}`);
         
         const qrCache: ITableQrCache = {
             table_id: updated._id.toString(),
@@ -466,14 +465,14 @@ export class TableService {
             is_active: updated.is_active,
         };
 
-        await this.redis.set(
+        await this.redisConnection.client.set(
             `${CACHE_TABLE_QR_PREFIX}${newQr}`,
             JSON.stringify(qrCache),
             "EX",
             CACHE_TABLE_QR_TTL_SECONDS,
         );
 
-        await this.redis.del(
+        await this.redisConnection.client.del(
             `${CACHE_TABLE_PREFIX}${tableId.toString()}`,
             `${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`,
         );
@@ -485,7 +484,7 @@ export class TableService {
         qrCode: string,
     ): Promise<PublicTableScanResponseDto> {
         const qrKey = `${CACHE_TABLE_QR_PREFIX}${qrCode}`;
-        const cached = await this.redis.get(qrKey);
+        const cached = await this.redisConnection.client.get(qrKey);
 
         let qrTable: ITableQrCache | null = null;
         if (cached) {
@@ -511,7 +510,7 @@ export class TableService {
                 is_active: table.is_active,
             };
 
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 qrKey,
                 JSON.stringify(qrTable),
                 "EX",
@@ -586,7 +585,7 @@ export class TableService {
         if (table.qr_code) {
             keysToDelete.push(`${CACHE_TABLE_QR_PREFIX}${table.qr_code}`);
         }
-        await this.redis.del(...keysToDelete);
+        await this.redisConnection.client.del(...keysToDelete);
 
         return { message: `Deleted table ${table.table_number}` };
     }
@@ -631,9 +630,9 @@ export class TableService {
         ttlSeconds: number,
         message: string,
     ): Promise<void> {
-        const count = await this.redis.incr(key);
+        const count = await this.redisConnection.client.incr(key);
         if (count === 1) {
-            await this.redis.expire(key, ttlSeconds);
+            await this.redisConnection.client.expire(key, ttlSeconds);
         }
 
         if (count > limit) {

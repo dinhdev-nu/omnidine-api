@@ -1,3 +1,4 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import {
   toCreatePaymentResponse,
   toPaymentListItem,
@@ -15,7 +16,6 @@ import type { CachedPaymentDetail, CachedPaymentList, CachedPendingPayment } fro
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
-import Redis from 'ioredis';
 import { ERROR_CODE } from 'src/common/constants/error-code.constant';
 import { INJECTION_TOKEN } from 'src/common/constants/injection-token.constant';
 import {
@@ -109,8 +109,7 @@ export class PaymentService {
 		@InjectConnection()
 		private readonly connection: Connection,
 
-		@Inject(INJECTION_TOKEN.REDIS_CLIENT)
-		private readonly redis: Redis,
+		private readonly redisConnection: RedisService,
 	) {}
 
 	async paymentByCash(
@@ -402,7 +401,7 @@ export class PaymentService {
 			restaurantObjectId,
 			orderObjectId,
 		);
-		const cached = await this.redis.get(cacheKey);
+		const cached = await this.redisConnection.client.get(cacheKey);
 		if (cached) {
 			return JSON.parse(cached) as CachedPaymentList;
 		}
@@ -417,7 +416,7 @@ export class PaymentService {
 			summary: this.buildOrderPaymentSummary(order, settlement),
 		};
 
-		await this.redis.set(cacheKey, JSON.stringify(response), 'EX', 120);
+		await this.redisConnection.client.set(cacheKey, JSON.stringify(response), 'EX', 120);
 
 		return response;
 	}
@@ -455,7 +454,7 @@ export class PaymentService {
 		);
 
 		if (!includeGatewayResponse) {
-			const cached = await this.redis.get(cacheKey);
+			const cached = await this.redisConnection.client.get(cacheKey);
 			if (cached) {
 				return JSON.parse(cached) as CachedPaymentDetail;
 			}
@@ -463,7 +462,7 @@ export class PaymentService {
 
 		const response = toPaymentDetailItem(payment, includeGatewayResponse);
 		if (!includeGatewayResponse) {
-			await this.redis.set(cacheKey, JSON.stringify(response), 'EX', 300);
+			await this.redisConnection.client.set(cacheKey, JSON.stringify(response), 'EX', 300);
 		}
 
 		return response;
@@ -815,10 +814,10 @@ export class PaymentService {
 	private async generatePaymentNumber(restaurantId: Types.ObjectId): Promise<string> {
 		const dateKey = TimeUtil.getCurrentHcmDateKey();
 		const seqKey = `${PAYMENT_SEQUENCE_PREFIX}${restaurantId.toString()}:${dateKey}`;
-		const sequence = await this.redis.incr(seqKey);
+		const sequence = await this.redisConnection.client.incr(seqKey);
 
 		if (sequence === 1) {
-			await this.redis.expire(seqKey, PAYMENT_SEQUENCE_TTL_SECONDS);
+			await this.redisConnection.client.expire(seqKey, PAYMENT_SEQUENCE_TTL_SECONDS);
 		}
 
 		const width = sequence > 9999 ? 5 : PAYMENT_NUMBER_SEQ_PADDING;
@@ -849,9 +848,9 @@ export class PaymentService {
 		ttlSeconds: number,
 		message: string,
 	): Promise<void> {
-		const count = await this.redis.incr(key);
+		const count = await this.redisConnection.client.incr(key);
 		if (count === 1) {
-			await this.redis.expire(key, ttlSeconds);
+			await this.redisConnection.client.expire(key, ttlSeconds);
 		}
 
 		if (count > max) {
@@ -876,7 +875,7 @@ export class PaymentService {
 			`${CACHE_PENDING_PAYMENT_PREFIX}${paymentId.toString()}`,
 		];
 
-		await this.redis.del(...keys);
+		await this.redisConnection.client.del(...keys);
 
 		if (setPendingCache && payment) {
 			await this.cachePendingPayment(payment);
@@ -887,7 +886,7 @@ export class PaymentService {
 		const paymentId = this.readEntityId(
 			payment,
 		);
-		await this.redis.set(
+		await this.redisConnection.client.set(
 			this.paymentDetailCacheKey(
 				payment.restaurant_id,
 				payment.order_id,
@@ -907,7 +906,7 @@ export class PaymentService {
 		const paymentId = this.readEntityId(
 			payment,
 		);
-		await this.redis.set(
+		await this.redisConnection.client.set(
 			this.pendingPaymentCacheKey(
 				payment.restaurant_id,
 				payment.order_id,

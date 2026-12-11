@@ -18,31 +18,30 @@ export interface LocalProfileTarget {
   readonly inboxPort: number;
 }
 
-export const LOCAL_TARGETS: Readonly<Record<LocalProfile, LocalProfileTarget>> =
-  {
-    demo: {
-      profile: 'demo',
-      database: 'omnidine_demo',
-      replicaSet: 'omnidine-demo',
-      mongoPort: 27117,
-      mongoService: 'mongo-demo',
-      redisPort: 16379,
-      redisDbFilename: 'omnidine-demo.rdb',
-      smtpPort: 11025,
-      inboxPort: 18025,
-    },
-    test: {
-      profile: 'test',
-      database: 'omnidine_test',
-      replicaSet: 'omnidine-test',
-      mongoPort: 27118,
-      mongoService: 'mongo-test',
-      redisPort: 16380,
-      redisDbFilename: 'omnidine-test.rdb',
-      smtpPort: 11026,
-      inboxPort: 18026,
-    },
-  };
+export const LOCAL_TARGETS: Readonly<Record<LocalProfile, LocalProfileTarget>> = {
+  demo: {
+    profile: 'demo',
+    database: 'omnidine_demo',
+    replicaSet: 'omnidine-demo',
+    mongoPort: 27117,
+    mongoService: 'mongo-demo',
+    redisPort: 16379,
+    redisDbFilename: 'omnidine-demo.rdb',
+    smtpPort: 11025,
+    inboxPort: 18025,
+  },
+  test: {
+    profile: 'test',
+    database: 'omnidine_test',
+    replicaSet: 'omnidine-test',
+    mongoPort: 27118,
+    mongoService: 'mongo-test',
+    redisPort: 16380,
+    redisDbFilename: 'omnidine-test.rdb',
+    smtpPort: 11026,
+    inboxPort: 18026,
+  },
+};
 
 export interface LocalCommandOptions {
   readonly profile: LocalProfile;
@@ -70,44 +69,27 @@ export function parseLocalArguments(
   allowConfirm = false,
 ): LocalCommandOptions {
   const flags = new Map<string, string>();
-  const allowed = new Set([
-    '--profile',
-    '--env-file',
-    ...(allowConfirm ? ['--confirm'] : []),
-  ]);
+  const allowed = new Set(['--profile', '--env-file', ...(allowConfirm ? ['--confirm'] : [])]);
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
-    if (
-      !allowed.has(flag) ||
-      flags.has(flag) ||
-      !value ||
-      value.startsWith('--')
-    ) {
-      throw new Error(
-        'Use unique --profile demo|test --env-file <absolute path> flags.',
-      );
+    if (!allowed.has(flag) || flags.has(flag) || !value || value.startsWith('--')) {
+      throw new Error('Use unique --profile demo|test --env-file <absolute path> flags.');
     }
     flags.set(flag, value);
   }
   const profile = flags.get('--profile');
   const envFile = flags.get('--env-file');
   if ((profile !== 'demo' && profile !== 'test') || !envFile) {
-    throw new Error(
-      'An explicit --profile demo|test and --env-file are required.',
-    );
+    throw new Error('An explicit --profile demo|test and --env-file are required.');
   }
   const confirm = flags.get('--confirm');
   return { profile, envFile, ...(confirm === undefined ? {} : { confirm }) };
 }
 
-function requireValue(
-  values: Readonly<Record<string, string>>,
-  key: string,
-): string {
+function requireValue(values: Readonly<Record<string, string>>, key: string): string {
   const value = values[key];
-  if (!value)
-    throw new Error(`${key} must be set in the explicit environment file.`);
+  if (!value) throw new Error(`${key} must be set in the explicit environment file.`);
   return value;
 }
 
@@ -118,8 +100,7 @@ function assertLoopback(host: string): void {
 }
 
 function assertPort(value: string, expected: number, key: string): void {
-  if (value !== String(expected))
-    throw new Error(`${key} must match the selected local profile.`);
+  if (value !== String(expected)) throw new Error(`${key} must match the selected local profile.`);
 }
 
 export function validateLocalEnvironment(
@@ -127,32 +108,23 @@ export function validateLocalEnvironment(
   values: Readonly<Record<string, string>>,
 ): LocalEnvironment {
   const target = LOCAL_TARGETS[options.profile];
-  if (!target)
-    throw new Error('Only demo and test local profiles are allowed.');
-  if (!isAbsolute(options.envFile))
-    throw new Error('--env-file must be an absolute path.');
-  const fromRepository = relative(
-    resolve(__dirname, '..'),
-    resolve(options.envFile),
-  );
+  if (!target) throw new Error('Only demo and test local profiles are allowed.');
+  if (!isAbsolute(options.envFile)) throw new Error('--env-file must be an absolute path.');
+  const fromRepository = relative(resolve(__dirname, '..'), resolve(options.envFile));
   if (
     fromRepository === '' ||
     (fromRepository !== '..' &&
       !fromRepository.startsWith(`..${sep}`) &&
       !isAbsolute(fromRepository))
   ) {
-    throw new Error(
-      'Keep local environment files outside the repository in Codex storage.',
-    );
+    throw new Error('Keep local environment files outside the repository in Codex storage.');
   }
   if (values.OMNIDINE_PROFILE !== options.profile) {
     throw new Error('OMNIDINE_PROFILE must match --profile.');
   }
   const nodeEnv = options.profile === 'test' ? 'test' : 'development';
   if (values.NODE_ENV !== nodeEnv) {
-    throw new Error(
-      `NODE_ENV must be ${nodeEnv} for this profile; production is forbidden.`,
-    );
+    throw new Error(`NODE_ENV must be ${nodeEnv} for this profile; production is forbidden.`);
   }
 
   const mongoUri = requireValue(values, 'MONGO_URI');
@@ -178,13 +150,8 @@ export function validateLocalEnvironment(
 
   const redisHost = requireValue(values, 'REDIS_HOST');
   assertLoopback(redisHost);
-  assertPort(
-    requireValue(values, 'REDIS_PORT'),
-    target.redisPort,
-    'REDIS_PORT',
-  );
-  if (values.REDIS_DB !== '0')
-    throw new Error('REDIS_DB must be 0 on its dedicated instance.');
+  assertPort(requireValue(values, 'REDIS_PORT'), target.redisPort, 'REDIS_PORT');
+  if (values.REDIS_DB !== '0') throw new Error('REDIS_DB must be 0 on its dedicated instance.');
   const smtpHost = requireValue(values, 'SMTP_HOST');
   assertLoopback(smtpHost);
   assertPort(requireValue(values, 'SMTP_PORT'), target.smtpPort, 'SMTP_PORT');
@@ -199,9 +166,7 @@ export function validateLocalEnvironment(
     inbox.hash ||
     inbox.pathname !== '/'
   ) {
-    throw new Error(
-      'MAIL_INBOX_URL must be the selected local Mailpit root URL.',
-    );
+    throw new Error('MAIL_INBOX_URL must be the selected local Mailpit root URL.');
   }
   return {
     profile: options.profile,
@@ -218,13 +183,10 @@ export function validateLocalEnvironment(
 export async function loadLocalEnvironment(
   options: LocalCommandOptions,
 ): Promise<LocalEnvironment> {
-  if (!isAbsolute(options.envFile))
-    throw new Error('--env-file must be an absolute path.');
+  if (!isAbsolute(options.envFile)) throw new Error('--env-file must be an absolute path.');
   const metadata = await stat(options.envFile);
   if (!metadata.isFile() || metadata.size > 65536) {
-    throw new Error(
-      'The explicit environment file must be a regular file smaller than 64 KiB.',
-    );
+    throw new Error('The explicit environment file must be a regular file smaller than 64 KiB.');
   }
   const parsed = parseEnv(await readFile(options.envFile, 'utf8'));
   const values: Record<string, string> = {};
@@ -249,15 +211,11 @@ export async function assertMongoPrimary(
     hello.isWritablePrimary !== true ||
     hello.me !== `${environment.target.mongoService}:27017`
   ) {
-    throw new Error(
-      'Mongo must be PRIMARY in the exact local replica set before this operation.',
-    );
+    throw new Error('Mongo must be PRIMARY in the exact local replica set before this operation.');
   }
 }
 
-export function createMongoClient(
-  environment: LocalEnvironment,
-): mongo.MongoClient {
+export function createMongoClient(environment: LocalEnvironment): mongo.MongoClient {
   return new mongo.MongoClient(environment.mongoUri, {
     serverSelectionTimeoutMS: 5000,
     connectTimeoutMS: 5000,
@@ -288,17 +246,11 @@ export async function assertRedisInstance(
     !Array.isArray(databases) ||
     databases[1] !== '1'
   ) {
-    throw new Error(
-      'Redis identity does not match the dedicated local profile instance.',
-    );
+    throw new Error('Redis identity does not match the dedicated local profile instance.');
   }
 }
 
 export function reportCommandFailure(error: unknown): void {
-  console.error(
-    error instanceof Error
-      ? error.message
-      : 'Local environment command failed.',
-  );
+  console.error(error instanceof Error ? error.message : 'Local environment command failed.');
   process.exitCode = 1;
 }

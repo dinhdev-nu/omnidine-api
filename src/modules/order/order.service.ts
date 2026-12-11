@@ -1,3 +1,4 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { responseCacheKey } from 'src/common/utils/response.util';
 import { toJsonValue } from 'src/common/utils/json.util';
 import {
@@ -22,7 +23,6 @@ import type {
 import { Inject, Injectable } from "@nestjs/common";
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from "mongoose";
-import Redis from "ioredis";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import {
@@ -146,8 +146,7 @@ export class OrderService {
 
 		private readonly restaurantService: RestaurantService,
 
-		@Inject(INJECTION_TOKEN.REDIS_CLIENT)
-		private readonly redis: Redis,
+		private readonly redisConnection: RedisService,
 	) {}
 
 	async createPosOrder(
@@ -367,7 +366,7 @@ export class OrderService {
 
 		const listCacheKey = `${CACHE_ORDER_LIST_PREFIX}${resId.toString()}:${dateKey}`;
 		if (canUseCache) {
-			const cached = await this.redis.get(listCacheKey);
+			const cached = await this.redisConnection.client.get(listCacheKey);
 			if (cached) {
 				return JSON.parse(cached) as CachedOrderList;
 			}
@@ -404,7 +403,7 @@ export class OrderService {
 		});
 
 		if (canUseCache) {
-			await this.redis.set(
+			await this.redisConnection.client.set(
 				listCacheKey,
 				JSON.stringify(response),
 				"EX",
@@ -420,7 +419,7 @@ export class OrderService {
 		orderId: Types.ObjectId,
 	): Promise<OrderPersistedResponseDto> {
 		const cacheKey = `${CACHE_ORDER_PREFIX}${orderId.toString()}`;
-		const cached = await this.redis.get(cacheKey);
+		const cached = await this.redisConnection.client.get(cacheKey);
 
 		if (cached) {
 			const order = JSON.parse(cached) as CachedOrder;
@@ -440,7 +439,7 @@ export class OrderService {
 
 		const order = await this.getOrderAndThrow(resId, orderId);
 
-		await this.redis.set(
+		await this.redisConnection.client.set(
 			cacheKey,
 			JSON.stringify(toOrderResponse(order)),
 			"EX",
@@ -465,21 +464,21 @@ export class OrderService {
 		}
 
 		const activeKey = `${CACHE_ORDER_ACTIVE_PREFIX}${tableId.toString()}`;
-		const activeCached = await this.redis.get(activeKey);
+		const activeCached = await this.redisConnection.client.get(activeKey);
 
 		if (activeCached) {
 			const activeData = JSON.parse(activeCached) as CachedActiveOrder;
 			const orderId = ObjectIdUtil.tryToObjectId(activeData.order_id);
 			if (orderId) {
 				const orderCacheKey = `${CACHE_ORDER_PREFIX}${orderId.toString()}`;
-				const orderCached = await this.redis.get(orderCacheKey);
+				const orderCached = await this.redisConnection.client.get(orderCacheKey);
 				if (orderCached) {
 					return { order: JSON.parse(orderCached) as CachedOrder };
 				}
 
 				const order = await this.orderRepository.findByIdInRestaurant(resId, orderId);
 				if (order) {
-					await this.redis.set(
+					await this.redisConnection.client.set(
 						orderCacheKey,
 						JSON.stringify(toOrderResponse(order)),
 						"EX",
@@ -495,7 +494,7 @@ export class OrderService {
 			return { order: null };
 		}
 
-		await this.redis.set(
+		await this.redisConnection.client.set(
 			activeKey,
 			JSON.stringify({ order_id: this.readEntityId(activeOrder) }),
 			"EX",
@@ -806,7 +805,7 @@ export class OrderService {
 						{ session },
 					);
 
-					await this.redis.del(
+					await this.redisConnection.client.del(
 						`${CACHE_ORDER_ACTIVE_PREFIX}${order.table_id.toString()}`,
 						`${CACHE_TABLE_PREFIX}${order.table_id.toString()}`,
 						`${CACHE_TABLE_LIST_PREFIX}${restaurantId.toString()}`,
@@ -884,7 +883,7 @@ export class OrderService {
 			);
 		}
 
-		await this.redis.del(`${CACHE_ORDER_PREFIX}${orderId.toString()}`);
+		await this.redisConnection.client.del(`${CACHE_ORDER_PREFIX}${orderId.toString()}`);
 
 		return toJsonValue({
 			item_id: item._id,
@@ -1050,7 +1049,7 @@ export class OrderService {
 							{ session },
 						);
 					}
-					await this.redis.del(
+					await this.redisConnection.client.del(
 						`${CACHE_ORDER_ACTIVE_PREFIX}${updated.table_id.toString()}`,
 						`${CACHE_TABLE_PREFIX}${updated.table_id.toString()}`,
 					);
@@ -1201,7 +1200,7 @@ export class OrderService {
 		}
 
 		const cacheKey = `${CACHE_ORDER_ACTIVE_PREFIX}${tableId.toString()}`;
-		const cached = await this.redis.get(cacheKey);
+		const cached = await this.redisConnection.client.get(cacheKey);
 		if (cached) {
 			throw new ConflictException(
 				ERROR_CODE.CONFLICT_ERROR,
@@ -1410,10 +1409,10 @@ export class OrderService {
 	private async generateOrderNumber(restaurantId: Types.ObjectId): Promise<string> {
 		const dateKey = TimeUtil.getCurrentHcmDateKey();
 		const seqKey = `${ORDER_SEQUENCE_PREFIX}${restaurantId.toString()}:${dateKey}`;
-		const seq = await this.redis.incr(seqKey);
+		const seq = await this.redisConnection.client.incr(seqKey);
 
 		if (seq === 1) {
-			await this.redis.expire(seqKey, ORDER_SEQUENCE_TTL_SECONDS);
+			await this.redisConnection.client.expire(seqKey, ORDER_SEQUENCE_TTL_SECONDS);
 		}
 
 		const width = seq > 9999 ? 5 : 4;
@@ -1482,9 +1481,9 @@ export class OrderService {
 		ttlSeconds: number,
 		message: string,
 	): Promise<void> {
-		const count = await this.redis.incr(key);
+		const count = await this.redisConnection.client.incr(key);
 		if (count === 1) {
-			await this.redis.expire(key, ttlSeconds);
+			await this.redisConnection.client.expire(key, ttlSeconds);
 		}
 
 		if (count > max) {
@@ -1501,7 +1500,7 @@ export class OrderService {
 			keys.push(`${CACHE_ORDER_LIST_PREFIX}${restaurantId.toString()}:${dateKey}`);
 		}
 
-		await this.redis.del(...keys);
+		await this.redisConnection.client.del(...keys);
 	}
 
 	private async invalidateOrderListCacheByDate(
@@ -1509,7 +1508,7 @@ export class OrderService {
 		date: Date,
 	): Promise<void> {
 		const dateKey = this.getDateKeyFromDate(date);
-		await this.redis.del(`${CACHE_ORDER_LIST_PREFIX}${restaurantId.toString()}:${dateKey}`);
+		await this.redisConnection.client.del(`${CACHE_ORDER_LIST_PREFIX}${restaurantId.toString()}:${dateKey}`);
 	}
 
 	private getDateKeyFromDate(date: Date): string {
@@ -1538,15 +1537,15 @@ export class OrderService {
 		tableId: Types.ObjectId | null,
 	): Promise<void> {
 		if (tableId) {
-			await this.redis.set(
+			await this.redisConnection.client.set(
 				`${CACHE_ORDER_ACTIVE_PREFIX}${tableId.toString()}`,
 				JSON.stringify({ order_id: order._id.toString() }),
 				"EX",
 				CACHE_ORDER_ACTIVE_TTL_SECONDS,
 			);
 
-			await this.redis.del(`${CACHE_TABLE_PREFIX}${tableId.toString()}`);
-			await this.redis.del(`${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`);
+			await this.redisConnection.client.del(`${CACHE_TABLE_PREFIX}${tableId.toString()}`);
+			await this.redisConnection.client.del(`${CACHE_TABLE_LIST_PREFIX}${resId.toString()}`);
 		}
 
 		await this.invalidateOrderListCacheByDate( resId, order.created_at );

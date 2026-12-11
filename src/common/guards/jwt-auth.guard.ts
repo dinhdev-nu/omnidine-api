@@ -1,9 +1,10 @@
+import { IS_PUBLIC_KEY } from 'src/infrastructure/http/decorators/public.decorator';
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import Redis from 'ioredis';
 import { INJECTION_TOKEN } from 'src/common/constants/injection-token.constant';
-import { IS_PUBLIC_KEY } from '../decorators';
+
 import { UnauthorizedException } from '../exceptions';
 import { ERROR_CODE } from '../constants/error-code.constant';
 import { AppConfigService } from 'src/config/config.service';
@@ -20,7 +21,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwt: JwtService,
     private readonly reflector: Reflector,
     private readonly config: AppConfigService,
-    @Inject(INJECTION_TOKEN.REDIS_CLIENT) private readonly redis: Redis,
+    private readonly redisConnection: RedisService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -48,7 +49,7 @@ export class JwtAuthGuard implements CanActivate {
 
      // Check blacklist 
     const blacklistKey = `${JWT_BLACKLIST_PREFIX}${payload.jti}`;
-    const isBlacklisted = await this.redis.get(blacklistKey);
+    const isBlacklisted = await this.redisConnection.client.get(blacklistKey);
     if (isBlacklisted) {
       throw new UnauthorizedException(ERROR_CODE.UNAUTHORIZED, "Phiên đã bị thu hồi");
     }

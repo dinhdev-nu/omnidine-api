@@ -1,4 +1,4 @@
-import { ParseObjectIdPipe } from 'src/common/pipes/parse-id.pipe';
+import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { Body, Controller, Get, Patch } from "@nestjs/common";
 import {
     ApiTags, ApiOperation, ApiBearerAuth,
@@ -6,7 +6,7 @@ import {
     ApiBody,
 } from "@nestjs/swagger";
 import { Types } from "mongoose";
-import { CurrentUser } from "src/common/decorators";
+import { CurrentUser } from 'src/common/decorators';
 import { UserService } from "./user.service";
 import { UpdateUserPreferencesDTO, UpdateUserProfileDTO } from "./dto/user.dto";
 import { swWrap } from "src/common/swagger/api-response.util";
@@ -60,7 +60,7 @@ export class UserController {
     })
     @Get("/me")
     async getProfile(
-        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId
+        @CurrentUser('sub', ObjectIdPipe) userId: Types.ObjectId
     ) {
         return this.userService.getUserProfile(userId)
     }
@@ -75,7 +75,7 @@ export class UserController {
     })
     @Patch("/me")
     async updateProfile(
-        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) userId: Types.ObjectId,
         @Body() dto: UpdateUserProfileDTO
     ) {
         return this.userService.updateUserProfile(userId, dto)
@@ -98,7 +98,7 @@ export class UserController {
     })
     @Patch("/me/avatar")
     async updateAvatar(
-        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) userId: Types.ObjectId,
         @Body('avatar_url') avatarUrl: string
     ) {
         return this.userService.updateAvatar(userId, avatarUrl)
@@ -120,7 +120,7 @@ export class UserController {
     })
     @Patch("/me/preferences")
     async updatePreferences(
-        @CurrentUser('sub', ParseObjectIdPipe) userId: Types.ObjectId,
+        @CurrentUser('sub', ObjectIdPipe) userId: Types.ObjectId,
         @Body() dto: UpdateUserPreferencesDTO
     ) {
         return this.userService.updateUserPreferences(userId, dto)

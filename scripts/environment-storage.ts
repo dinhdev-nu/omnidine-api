@@ -1,26 +1,17 @@
 import { mkdir, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-export function isInsideRepository(
-  repository: string,
-  target: string,
-): boolean {
+export function isInsideRepository(repository: string, target: string): boolean {
   const difference = relative(repository, target);
   return (
     difference === '' ||
-    (difference !== '..' &&
-      !difference.startsWith(`..${sep}`) &&
-      !isAbsolute(difference))
+    (difference !== '..' && !difference.startsWith(`..${sep}`) && !isAbsolute(difference))
   );
 }
 
-export async function externalEnvironmentDirectory(
-  directory: string,
-): Promise<string> {
+export async function externalEnvironmentDirectory(directory: string): Promise<string> {
   if (!isAbsolute(directory))
-    throw new Error(
-      'Environment storage must use an absolute path outside the repository.',
-    );
+    throw new Error('Environment storage must use an absolute path outside the repository.');
   const repository = await realpath(resolve(__dirname, '..'));
   const absolute = resolve(directory);
   if (isInsideRepository(repository, absolute))

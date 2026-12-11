@@ -4,16 +4,11 @@ import { createTransport } from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { AppConfigService } from 'src/config/config.service';
-import {
-  EmailTransportKind,
-  INBOX_SMTP_HOSTS,
-} from 'src/config/configs/mail.config';
+import { EmailTransportKind, INBOX_SMTP_HOSTS } from 'src/config/email.config';
 import type { EmailMessage, EmailTransport } from './email-transport.types';
 
 @Injectable()
-export class InboxEmailTransport
-  implements EmailTransport, OnApplicationShutdown
-{
+export class InboxEmailTransport implements EmailTransport, OnApplicationShutdown {
   private readonly client: Transporter<SMTPTransport.SentMessageInfo>;
 
   constructor(private readonly config: AppConfigService) {

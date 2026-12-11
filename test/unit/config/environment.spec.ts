@@ -1,6 +1,6 @@
 import 'reflect-metadata';
-import { EmailTransportKind } from 'src/config/configs/mail.config';
-import { validate } from 'src/config/validation/env.validation';
+import { EmailTransportKind } from 'src/config/email.config';
+import { validate } from 'src/config/env.validation';
 
 function baseEnvironment(): Record<string, unknown> {
   return {
@@ -18,6 +18,7 @@ function baseEnvironment(): Record<string, unknown> {
     CORS_ALLOWED_HEADERS: 'Content-Type,Authorization,X-Requested-With',
     CORS_CREDENTIALS: 'true',
     JWT_ACCESS_SECRET: 'unit-access-secret',
+    OTP_HASH_SECRET: 'unit-otp-hash-secret',
     JWT_ACCESS_TTL: '15m',
     JWT_REFRESH_SECRET: 'unit-refresh-secret',
     JWT_REFRESH_TTL: '7d',
@@ -56,12 +57,12 @@ describe('B1 conditional environment configuration', () => {
   });
 
   it('rejects remote SMTP hosts and unknown transports in inbox mode', () => {
-    expect(() =>
-      validate({ ...baseEnvironment(), SMTP_HOST: 'smtp.example.com' }),
-    ).toThrow('SMTP_HOST');
-    expect(() =>
-      validate({ ...baseEnvironment(), EMAIL_TRANSPORT: 'smtp' }),
-    ).toThrow('EMAIL_TRANSPORT');
+    expect(() => validate({ ...baseEnvironment(), SMTP_HOST: 'smtp.example.com' })).toThrow(
+      'SMTP_HOST',
+    );
+    expect(() => validate({ ...baseEnvironment(), EMAIL_TRANSPORT: 'smtp' })).toThrow(
+      'EMAIL_TRANSPORT',
+    );
   });
 
   it('requires storage credentials and destination only when upload is enabled', () => {
@@ -79,9 +80,9 @@ describe('B1 conditional environment configuration', () => {
   });
 
   it('rejects invalid upload flags and does not print credential values in errors', () => {
-    expect(() =>
-      validate({ ...baseEnvironment(), UPLOAD_ENABLED: 'yes' }),
-    ).toThrow('UPLOAD_ENABLED');
+    expect(() => validate({ ...baseEnvironment(), UPLOAD_ENABLED: 'yes' })).toThrow(
+      'UPLOAD_ENABLED',
+    );
     try {
       validate({ ...baseEnvironment(), LOG_LEVEL: 'invalid' });
       throw new Error('Expected validation failure');

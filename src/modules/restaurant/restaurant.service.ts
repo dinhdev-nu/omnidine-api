@@ -1,3 +1,4 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import {
   toRestaurantResponse,
   toRestaurantDetailsResponse,
@@ -17,7 +18,6 @@ import type {
   RestaurantSearchResponse,
 } from './types/restaurant-read.types';
 import { Inject, Injectable } from "@nestjs/common";
-import Redis from "ioredis";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import { IRestaurantRepository } from './repositories/restaurant.repository';
 import {
@@ -94,8 +94,7 @@ export class RestaurantService {
         @Inject(INJECTION_TOKEN.ORDER_REPOSITORY)
         private readonly orderRepository: IOrderRepository,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT) 
-        private readonly redis: Redis,
+        private readonly redisConnection: RedisService,
 
         private readonly config: AppConfigService,
     ) {}
@@ -105,13 +104,13 @@ export class RestaurantService {
         
         // Get from cache
         const cacheKey = `${CACHE_RESTAURANT_SLUG_PREFIX}${slug}`;
-        const raw = await this.redis.get(cacheKey);
+        const raw = await this.redisConnection.client.get(cacheKey);
         if (raw !== null)  return { available: false };
 
         // Get db 
         const restaurant = await this.restaurantRepository.getBySlug(slug);
         if (restaurant) {
-            await this.redis.set(cacheKey, JSON.stringify({id: restaurant._id}), 'EX', CACHE_RESTAURANT_SLUG_TTL);
+            await this.redisConnection.client.set(cacheKey, JSON.stringify({id: restaurant._id}), 'EX', CACHE_RESTAURANT_SLUG_TTL);
             return { available: false };
         }
 
@@ -121,8 +120,8 @@ export class RestaurantService {
     async create(dto: CreateRestaurantDto, ownerId: Types.ObjectId): Promise<RestaurantResponse> {
 
         const rateLimitKey = `${RATE_LIMIT_CREATE_KEY_PREFIX}${ownerId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_CREATE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_CREATE_TTL);
         if (incr > 5) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã tạo quá nhiều nhà hàng hôm nay. Vui lòng thử lại sau.');
 
         const count = await this.restaurantRepository.getCountByOwner(ownerId);
@@ -168,7 +167,7 @@ export class RestaurantService {
 
         // Invalidate cache
         const ownerListCacheKey = `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${ownerId}`;
-        await this.redis.del(ownerListCacheKey);
+        await this.redisConnection.client.del(ownerListCacheKey);
 
         return toRestaurantResponse(newRes);
     }
@@ -180,8 +179,8 @@ export class RestaurantService {
 
     async updateRestaurant(dto: UpdateRestaurantDto, resId: Types.ObjectId, userId: Types.ObjectId) {
         const rateLimitKey = `${RATE_LIMIT_UPDATE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
         if (incr > 30) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã cập nhật nhà hàng quá nhiều lần trong hôm nay. Vui lòng thử lại sau.');
 
         const res = await this.handleGetResAndThrow(resId);
@@ -194,13 +193,13 @@ export class RestaurantService {
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const slugCacheKey = `${CACHE_RESTAURANT_SLUG_PREFIX}${res.slug}`;
         const publicCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, slugCacheKey, publicCacheKey);
+        await this.redisConnection.client.del(resCacheKey, slugCacheKey, publicCacheKey);
     }
 
     async updateOperatingHours(dto: UpdateOperatingHoursDto, resId: Types.ObjectId) {
         const rateLimitKey = `${RATE_LIMIT_UPDATE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
         if (incr > 30) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã cập nhật giờ mở cửa quá nhiều lần trong hôm nay. Vui lòng thử lại sau.');
 
         const res = await this.handleGetResAndThrow(resId);
@@ -211,13 +210,13 @@ export class RestaurantService {
         // Invalidate cache
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const publicSlugCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, publicSlugCacheKey);
+        await this.redisConnection.client.del(resCacheKey, publicSlugCacheKey);
     }
 
     async updateFinancialSettings(dto: UpdateRestaurantfinancialDto, resId: Types.ObjectId) {
         const rateLimitKey = `${RATE_LIMIT_UPDATE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
         if (incr > 30) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã cập nhật cài đặt tài chính quá nhiều lần trong hôm nay. Vui lòng thử lại sau.');
 
         const res = await this.handleGetResAndThrow(resId);
@@ -227,13 +226,13 @@ export class RestaurantService {
         // Invalidate cache
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const publicCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, publicCacheKey);
+        await this.redisConnection.client.del(resCacheKey, publicCacheKey);
     }
 
     async updateRestaurantSettings(dto: UpdateRestaurantSettingsDto, resId: Types.ObjectId): Promise<{ updated: boolean, settings: Record<string, unknown> }> {
         const rateLimitKey = `${RATE_LIMIT_UPDATE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
         if (incr > 30) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã cập nhật cài đặt hệ thống quá nhiều lần trong hôm nay. Vui lòng thử lại sau.');
 
         await this.handleGetResAndThrow(resId);
@@ -246,7 +245,7 @@ export class RestaurantService {
         await this.restaurantRepository.update(resId, { settings: mergedSettings });
 
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
-        await this.redis.del(resCacheKey);
+        await this.redisConnection.client.del(resCacheKey);
 
         return {
             updated: true,
@@ -264,7 +263,7 @@ export class RestaurantService {
 
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const publicCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, publicCacheKey);
+        await this.redisConnection.client.del(resCacheKey, publicCacheKey);
 
         return { logo_url: dto.logo_url };
     }
@@ -279,7 +278,7 @@ export class RestaurantService {
 
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const publicCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, publicCacheKey);
+        await this.redisConnection.client.del(resCacheKey, publicCacheKey);
 
         return { cover_image_url: dto.cover_image_url };
     }
@@ -300,7 +299,7 @@ export class RestaurantService {
 
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const publicCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, publicCacheKey);
+        await this.redisConnection.client.del(resCacheKey, publicCacheKey);
 
         return {
             gallery_urls: nextGallery,
@@ -325,7 +324,7 @@ export class RestaurantService {
 
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const publicCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, publicCacheKey);
+        await this.redisConnection.client.del(resCacheKey, publicCacheKey);
 
         return {
             gallery_urls: nextGallery,
@@ -335,8 +334,8 @@ export class RestaurantService {
 
     async updatePublishStatus(is_published: boolean, resId: Types.ObjectId): Promise<{is_published: boolean, message: string}> {
         const rateLimitKey = `${RATE_LIMIT_UPDATE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
         if (incr > 30) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã cập nhật trạng thái xuất bản quá nhiều lần trong hôm nay. Vui lòng thử lại sau.');
 
         const res = await this.handleGetResAndThrow(resId);
@@ -357,14 +356,14 @@ export class RestaurantService {
         const resSlugCacheKey = `${CACHE_RESTAURANT_SLUG_PREFIX}${res.slug}`;
         const resPublicSlugCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
         const ownerListCacheKey = `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${res.owner_id.toString()}`;
-        await this.redis.del(resCacheKey, resSlugCacheKey, resPublicSlugCacheKey, ownerListCacheKey);
+        await this.redisConnection.client.del(resCacheKey, resSlugCacheKey, resPublicSlugCacheKey, ownerListCacheKey);
         return { is_published, message: 'Trạng thái xuất bản đã được cập nhật.' };
     }
 
     async updateAcceptOnlineOrders(accepts_online_orders: boolean, resId: Types.ObjectId): Promise<{accepts_online_orders: boolean, message: string}> {
         const rateLimitKey = `${RATE_LIMIT_UPDATE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_UPDATE_TTL);
         if (incr > 30) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã cập nhật trạng thái nhận đơn online quá nhiều lần trong hôm nay. Vui lòng thử lại sau.');
 
         const res = await this.handleGetResAndThrow(resId);
@@ -378,7 +377,7 @@ export class RestaurantService {
         // Invalidate cache
         const resCacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
         const resPublicSlugCacheKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`;
-        await this.redis.del(resCacheKey, resPublicSlugCacheKey);
+        await this.redisConnection.client.del(resCacheKey, resPublicSlugCacheKey);
         return { accepts_online_orders, message: 'Trạng thái nhận đơn online đã được cập nhật.' };
     }
 
@@ -388,7 +387,7 @@ export class RestaurantService {
         // Page 1
         const cacheKey = `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${ownerId}`;
         if (useCache) {
-            const raw = await this.redis.get(cacheKey);
+            const raw = await this.redisConnection.client.get(cacheKey);
             if (raw) {
                 return JSON.parse(raw) as RestaurantOwnerListResponse;
             }
@@ -410,7 +409,7 @@ export class RestaurantService {
         });
 
         if (useCache) {
-            await this.redis.set(cacheKey, JSON.stringify(response), 'EX', CACHE_RESTAURANT_OWNER_LIST_TTL);
+            await this.redisConnection.client.set(cacheKey, JSON.stringify(response), 'EX', CACHE_RESTAURANT_OWNER_LIST_TTL);
         }
 
         return response;
@@ -418,8 +417,8 @@ export class RestaurantService {
 
     async deleteRestaurant(resId: Types.ObjectId): Promise<{deleted: boolean, message: string}> {
         const rlmtUpdateKey = `${RATE_LIMIT_UPDATE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rlmtUpdateKey);
-        if (incr === 1) await this.redis.expire(rlmtUpdateKey, RATE_LIMIT_UPDATE_TTL);
+        const incr = await this.redisConnection.client.incr(rlmtUpdateKey);
+        if (incr === 1) await this.redisConnection.client.expire(rlmtUpdateKey, RATE_LIMIT_UPDATE_TTL);
         if (incr > 30) throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, 'Bạn đã xóa nhà hàng quá nhiều lần trong hôm nay. Vui lòng thử lại sau.');
 
         const res = await this.handleGetResAndThrow(resId);
@@ -440,7 +439,7 @@ export class RestaurantService {
             `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${res.slug}`,
             `${CACHE_RESTAURANT_OWNER_LIST_PREFIX}${res.owner_id.toString()}`,
         ]
-        await this.redis.del(...delKeys);
+        await this.redisConnection.client.del(...delKeys);
 
         return { deleted: true, message: 'Nhà hàng đã được xóa.' };
     }
@@ -452,14 +451,14 @@ export class RestaurantService {
 
     async getRestaurantDetailsBySlug(slug: string): Promise<PublicRestaurantResponse> {
         const cachePublicSlugKey = `${CACHE_RESTAURANT_PUBLIC_SLUG_PREFIX}${slug}`;
-        const publicRaw = await this.redis.get(cachePublicSlugKey);
+        const publicRaw = await this.redisConnection.client.get(cachePublicSlugKey);
 
         if (publicRaw) {
             return JSON.parse(publicRaw) as PublicRestaurantResponse;
         }
 
         const cacheSlugKey = `${CACHE_RESTAURANT_SLUG_PREFIX}${slug}`;
-        const cached = await this.redis.get(cacheSlugKey);
+        const cached = await this.redisConnection.client.get(cacheSlugKey);
 
         let resResult: RestaurantLookup | null = null;
 
@@ -480,8 +479,8 @@ export class RestaurantService {
 
         const res: PublicRestaurantResponse = toPublicRestaurantResponse(resResult);
 
-        await this.redis.set(cacheSlugKey, JSON.stringify({ id: resResult._id }), 'EX', CACHE_RESTAURANT_SLUG_TTL);
-        await this.redis.set(cachePublicSlugKey, JSON.stringify(res), 'EX', CACHE_RESTAURANT_PUBLIC_SLUG_TTL);
+        await this.redisConnection.client.set(cacheSlugKey, JSON.stringify({ id: resResult._id }), 'EX', CACHE_RESTAURANT_SLUG_TTL);
+        await this.redisConnection.client.set(cachePublicSlugKey, JSON.stringify(res), 'EX', CACHE_RESTAURANT_PUBLIC_SLUG_TTL);
 
         return res;
     }
@@ -491,7 +490,7 @@ export class RestaurantService {
     // --------------
     async handleGetResAndThrow(resId: Types.ObjectId): Promise<RestaurantLookup> {
         const cacheKey = `${CACHE_RESTAURANT_DETAILS_PREFIX}${resId}`;
-        const resRaw = await this.redis.get(cacheKey);
+        const resRaw = await this.redisConnection.client.get(cacheKey);
 
         if (resRaw) {
             return JSON.parse(resRaw) as CachedRestaurant;
@@ -502,7 +501,7 @@ export class RestaurantService {
             throw new NotFoundException(ERROR_CODE.RESTAURANT_NOT_FOUND, 'Không tìm thấy nhà hàng');
         }
 
-        await this.redis.set(
+        await this.redisConnection.client.set(
             cacheKey,
             JSON.stringify(res),
             'EX',
@@ -525,8 +524,8 @@ export class RestaurantService {
 
     private async applyImageRateLimit(resId: Types.ObjectId): Promise<void> {
         const rateLimitKey = `${RATE_LIMIT_IMAGE_KEY_PREFIX}${resId}`;
-        const incr = await this.redis.incr(rateLimitKey);
-        if (incr === 1) await this.redis.expire(rateLimitKey, RATE_LIMIT_IMAGE_TTL);
+        const incr = await this.redisConnection.client.incr(rateLimitKey);
+        if (incr === 1) await this.redisConnection.client.expire(rateLimitKey, RATE_LIMIT_IMAGE_TTL);
         if (incr > RATE_LIMIT_IMAGE_LIMIT) {
             throw new TooManyRequestException(
                 ERROR_CODE.TOO_MANY_REQUESTS,

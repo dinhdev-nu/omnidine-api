@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { MailService as SendGridClient } from '@sendgrid/mail';
 import { AppConfigService } from 'src/config/config.service';
-import { EmailTransportKind } from 'src/config/configs/mail.config';
+import { EmailTransportKind } from 'src/config/email.config';
 import type { EmailMessage, EmailTransport } from './email-transport.types';
 
 @Injectable()

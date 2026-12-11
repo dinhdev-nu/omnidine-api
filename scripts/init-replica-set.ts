@@ -12,14 +12,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function assertReplicaConfiguration(
-  value: unknown,
-  environment: LocalEnvironment,
-): void {
+function assertReplicaConfiguration(value: unknown, environment: LocalEnvironment): void {
   const config = isRecord(value) ? value.config : undefined;
   const members = isRecord(config) ? config.members : undefined;
-  const member: unknown =
-    Array.isArray(members) && members.length === 1 ? members[0] : undefined;
+  const member: unknown = Array.isArray(members) && members.length === 1 ? members[0] : undefined;
   if (
     !isRecord(config) ||
     config._id !== environment.target.replicaSet ||
@@ -33,9 +29,7 @@ function assertReplicaConfiguration(
   }
 }
 
-export async function initializeReplicaSet(
-  environment: LocalEnvironment,
-): Promise<void> {
+export async function initializeReplicaSet(environment: LocalEnvironment): Promise<void> {
   // An uninitiated replica set cannot satisfy the driver's replicaSet selection yet.
   const bootstrap = new URL(environment.mongoUri);
   bootstrap.searchParams.delete('replicaSet');
@@ -53,23 +47,17 @@ export async function initializeReplicaSet(
       });
       assertReplicaConfiguration(configuration, environment);
     } catch (error: unknown) {
-      if (!(error instanceof mongo.MongoServerError) || error.code !== 94)
-        throw error;
+      if (!(error instanceof mongo.MongoServerError) || error.code !== 94) throw error;
       try {
         await admin.command({
           replSetInitiate: {
             _id: environment.target.replicaSet,
-            members: [
-              { _id: 0, host: `${environment.target.mongoService}:27017` },
-            ],
+            members: [{ _id: 0, host: `${environment.target.mongoService}:27017` }],
           },
         });
       } catch (initError: unknown) {
         // Another invocation may have completed the same idempotent initialization.
-        if (
-          !(initError instanceof mongo.MongoServerError) ||
-          initError.code !== 23
-        ) {
+        if (!(initError instanceof mongo.MongoServerError) || initError.code !== 23) {
           throw initError;
         }
       }
@@ -86,22 +74,16 @@ export async function initializeReplicaSet(
       }
       await setTimeout(250);
     }
-    throw new Error(
-      'The local replica set did not become PRIMARY within 30 seconds.',
-    );
+    throw new Error('The local replica set did not become PRIMARY within 30 seconds.');
   } finally {
     await client.close();
   }
 }
 
 async function main(): Promise<void> {
-  const environment = await loadLocalEnvironment(
-    parseLocalArguments(process.argv.slice(2)),
-  );
+  const environment = await loadLocalEnvironment(parseLocalArguments(process.argv.slice(2)));
   await initializeReplicaSet(environment);
-  console.log(
-    `${environment.profile}: replica set ${environment.target.replicaSet} is PRIMARY.`,
-  );
+  console.log(`${environment.profile}: replica set ${environment.target.replicaSet} is PRIMARY.`);
 }
 
 if (require.main === module) void main().catch(reportCommandFailure);

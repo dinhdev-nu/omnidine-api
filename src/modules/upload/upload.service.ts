@@ -1,19 +1,12 @@
-import {
-  Inject,
-  Injectable,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { existsSync, unlinkSync } from 'node:fs';
 import { AppConfigService } from 'src/config/config.service';
-import { INJECTION_TOKEN } from 'src/common/constants/injection-token.constant';
-import { UploadResponseDto } from './dto/upload-response.dto';
-import { UploadApiResponse } from 'cloudinary';
+import { AppLoggerService } from 'src/infrastructure/logging/logger.service';
+import { RedisService } from 'src/infrastructure/redis/redis.service';
+import { CloudinaryStorageService } from 'src/infrastructure/storage/cloudinary-storage.service';
 import { ERROR_CODE } from 'src/common/constants/error-code.constant';
-import {
-  BadRequestException,
-  TooManyRequestException,
-} from 'src/common/exceptions';
-import { existsSync, unlinkSync } from 'fs';
-import Redis from 'ioredis';
+import { BadRequestException, TooManyRequestException } from 'src/common/exceptions';
+import { UploadResponseDto } from './dto/upload-response.dto';
 
 const RATE_LIMIT_UPLOAD_KEY_PREFIX = 'rate_limit:upload:';
 const RATE_LIMIT_UPLOAD_MULTI_KEY_PREFIX = 'rate_limit:upload:multi:';
@@ -24,24 +17,18 @@ const RATE_LIMIT_MAX_UPLOADS = 100;
 export class UploadService {
   constructor(
     private readonly config: AppConfigService,
-
-    @Inject(INJECTION_TOKEN.CLOUDINARY)
-    private readonly cloudinary: typeof import('cloudinary').v2,
-
-    @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-    private readonly redis: Redis,
+    private readonly storage: CloudinaryStorageService,
+    private readonly redisConnection: RedisService,
+    private readonly logger: AppLoggerService,
   ) {}
 
-  async upload(
-    file: Express.Multer.File,
-    userId: string,
-  ): Promise<UploadResponseDto> {
+  async upload(file: Express.Multer.File, userId: string): Promise<UploadResponseDto> {
     this.assertEnabled();
     // Rate limit
     const uploadKey = `${RATE_LIMIT_UPLOAD_KEY_PREFIX}${userId}`;
-    const currentUploads = await this.redis.incr(uploadKey);
+    const currentUploads = await this.redisConnection.client.incr(uploadKey);
     if (currentUploads === 1)
-      await this.redis.expire(uploadKey, RATE_LIMIT_UPLOAD_TTL_SECONDS);
+      await this.redisConnection.client.expire(uploadKey, RATE_LIMIT_UPLOAD_TTL_SECONDS);
     if (currentUploads > RATE_LIMIT_MAX_UPLOADS) {
       throw new TooManyRequestException(
         ERROR_CODE.TOO_MANY_REQUESTS,
@@ -50,24 +37,21 @@ export class UploadService {
     }
 
     try {
-      const result: UploadApiResponse = await this.cloudinary.uploader.upload(
-        file.path,
-        { resource_type: 'auto', folder: 'multi-restaurant-manager/uploads' },
-      );
+      const result = await this.storage.upload(file.path, {
+        resource_type: 'auto',
+        folder: 'multi-restaurant-manager/uploads',
+      });
 
       return {
-        url: result.secure_url,
-        filename: result.public_id,
+        url: result.secureUrl,
+        filename: result.publicId,
         originalname: file.originalname,
         mimetype: file.mimetype,
         size: file.size,
       };
-    } catch (error) {
-      console.error('Upload error:', error);
-      throw new BadRequestException(
-        ERROR_CODE.UPLOAD_ERROR,
-        'Failed to upload file',
-      );
+    } catch {
+      this.logger.error('Storage upload failed');
+      throw new BadRequestException(ERROR_CODE.UPLOAD_ERROR, 'Failed to upload file');
     } finally {
       if (existsSync(file.path)) {
         unlinkSync(file.path);
@@ -75,16 +59,13 @@ export class UploadService {
     }
   }
 
-  async multipleUpload(
-    files: Express.Multer.File[],
-    userId: string,
-  ): Promise<UploadResponseDto[]> {
+  async multipleUpload(files: Express.Multer.File[], userId: string): Promise<UploadResponseDto[]> {
     this.assertEnabled();
     // Rate limit for multiple uploads
     const multiUploadKey = `${RATE_LIMIT_UPLOAD_MULTI_KEY_PREFIX}${userId}`;
-    const currentMultiUploads = await this.redis.incr(multiUploadKey);
+    const currentMultiUploads = await this.redisConnection.client.incr(multiUploadKey);
     if (currentMultiUploads === 1) {
-      await this.redis.expire(multiUploadKey, RATE_LIMIT_UPLOAD_TTL_SECONDS);
+      await this.redisConnection.client.expire(multiUploadKey, RATE_LIMIT_UPLOAD_TTL_SECONDS);
     }
     if (currentMultiUploads > RATE_LIMIT_MAX_UPLOADS) {
       throw new TooManyRequestException(
@@ -95,12 +76,8 @@ export class UploadService {
 
     const uploadPromises = files.map((file) => this.upload(file, userId));
     return Promise.allSettled(uploadPromises).then((results) => {
-      const successfulUploads = results.filter(
-        (result) => result.status === 'fulfilled',
-      );
-      const failedUploads = results.filter(
-        (result) => result.status === 'rejected',
-      );
+      const successfulUploads = results.filter((result) => result.status === 'fulfilled');
+      const failedUploads = results.filter((result) => result.status === 'rejected');
       if (failedUploads.length > 0) {
         throw new BadRequestException(
           ERROR_CODE.UPLOAD_ERROR,
@@ -119,9 +96,9 @@ export class UploadService {
     this.assertEnabled();
     // Race limit for replace uploads
     const uploadKey = `${RATE_LIMIT_UPLOAD_REPLACE_KEY_PREFIX}${userId}`;
-    const currentUploads = await this.redis.incr(uploadKey);
+    const currentUploads = await this.redisConnection.client.incr(uploadKey);
     if (currentUploads === 1)
-      await this.redis.expire(uploadKey, RATE_LIMIT_UPLOAD_TTL_SECONDS);
+      await this.redisConnection.client.expire(uploadKey, RATE_LIMIT_UPLOAD_TTL_SECONDS);
     if (currentUploads > RATE_LIMIT_MAX_UPLOADS) {
       throw new TooManyRequestException(
         ERROR_CODE.TOO_MANY_REQUESTS,
@@ -132,12 +109,9 @@ export class UploadService {
     try {
       await this.delete(oldImgUrl);
       return await this.upload(newFile, userId);
-    } catch (error) {
-      console.error('Replace upload error:', error);
-      throw new BadRequestException(
-        ERROR_CODE.UPLOAD_ERROR,
-        'Failed to replace file',
-      );
+    } catch {
+      this.logger.error('Storage replacement failed');
+      throw new BadRequestException(ERROR_CODE.UPLOAD_ERROR, 'Failed to replace file');
     }
   }
 
@@ -146,12 +120,9 @@ export class UploadService {
     let publicId = imgUrl.split('/').slice(-1)[0].split('.')[0];
     publicId = `multi-restaurant-manager/uploads/${publicId}`;
     try {
-      await this.cloudinary.uploader.destroy(publicId);
+      await this.storage.delete(publicId);
     } catch {
-      throw new BadRequestException(
-        ERROR_CODE.DELETE_ERROR,
-        'Failed to delete file',
-      );
+      throw new BadRequestException(ERROR_CODE.DELETE_ERROR, 'Failed to delete file');
     }
   }
 

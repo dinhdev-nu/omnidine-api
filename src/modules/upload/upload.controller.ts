@@ -10,7 +10,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { UploadService } from './upload.service';
-import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { BoundedMultipartInterceptor } from 'src/infrastructure/http/interceptors/bounded-multipart.interceptor';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -72,15 +72,11 @@ export class UploadController {
   @ApiBadRequestResponse({ description: 'Invalid file or upload failed' })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @Post('single')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(BoundedMultipartInterceptor('file'))
   async uploadSingle(
     @UploadedFile(
       new FileSizeValidationPipe(5),
-      new FileTypeValidationPipe([
-        'image/jpeg',
-        'image/png',
-        'application/pdf',
-      ]),
+      new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     file: Express.Multer.File,
     @CurrentUser('sub') userId: string,
@@ -105,23 +101,16 @@ export class UploadController {
   })
   @ApiOkResponse({
     description: 'All files uploaded successfully',
-    schema: swWrap(
-      { type: 'array', items: uploadedFileSchema },
-      'Files uploaded successfully',
-    ),
+    schema: swWrap({ type: 'array', items: uploadedFileSchema }, 'Files uploaded successfully'),
   })
   @ApiBadRequestResponse({ description: 'One or more files failed to upload' })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @Post('multiple')
-  @UseInterceptors(FilesInterceptor('files', 10))
+  @UseInterceptors(BoundedMultipartInterceptor('files', 10, true))
   async uploadMultiple(
     @UploadedFiles(
       new FileSizeValidationPipe(5),
-      new FileTypeValidationPipe([
-        'image/jpeg',
-        'image/png',
-        'application/pdf',
-      ]),
+      new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     files: Express.Multer.File[],
     @CurrentUser('sub') userId: string,
@@ -159,16 +148,12 @@ export class UploadController {
   })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @Post('replace')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(BoundedMultipartInterceptor('file'))
   async replaceFile(
     @Body('imgUrl') imgUrl: string,
     @UploadedFile(
       new FileSizeValidationPipe(5),
-      new FileTypeValidationPipe([
-        'image/jpeg',
-        'image/png',
-        'application/pdf',
-      ]),
+      new FileTypeValidationPipe(['image/jpeg', 'image/png', 'application/pdf']),
     )
     file: Express.Multer.File,
     @CurrentUser('sub') userId: string,

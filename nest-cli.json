@@ -6,17 +6,12 @@
     "deleteOutDir": true,
     "assets": [
       {
-        "include": "shared/mail/templates/**/*.html",
+        "include": "infrastructure/http/openapi.yaml",
         "watchAssets": true
-      }
-    ],
-    "plugins": [
+      },
       {
-        "name": "@nestjs/swagger",
-        "options": {
-          "classValidatorShim": true,
-          "introspectComments": true
-        }
+        "include": "modules/auth/notifications/templates/**/*.html",
+        "watchAssets": true
       }
     ]
   }

@@ -16,7 +16,7 @@ pnpm env:check --profile test --env-file "$localEnvDir/test.env"
 pnpm env:start --profile demo --env-file "$localEnvDir/demo.env"
 ```
 
-API demo: `http://localhost:3000`, Swagger hiện tại `/api-docs`, liveness `/health`. `env:check` xác thực dependency riêng; readiness API và refactor bootstrap thuộc B2. Lệnh local bắt buộc inbox email và tắt upload, chọn env file tường minh và không fallback `.env`. Log, cache kiểm thử và upload local nằm trong Codex ngoài repository.
+API demo: `http://localhost:3000`, Swagger `/api-docs`, liveness `/health`, readiness `/health/ready`. Hai probe trả JSON raw `{status,timestamp}`; readiness kiểm Mongo replica set writable và Redis trong một giây, lỗi trả 503. Lệnh local bắt buộc inbox email và tắt upload, chọn env file tường minh và không fallback `.env`. Log, cache kiểm thử và upload local nằm trong Codex ngoài repository.
 
 | Dependency | Demo | Test |
 | --- | --- | --- |
@@ -28,13 +28,17 @@ API demo: `http://localhost:3000`, Swagger hiện tại `/api-docs`, liveness `/
 Compose chỉ bind loopback, dùng project `omnidine-local` và volume riêng. Init replica set là idempotent, không force/reconfigure cấu hình khác. URI dùng `directConnection=true` để API trên host kết nối replica set trong Compose. Redis/BullMQ demo và test dùng instance riêng.
 
 ```powershell
-pnpm exec tsc --noEmit --incremental false
-pnpm exec tsc --project tsconfig.scripts.json --noEmit
-pnpm exec jest --runInBand --cacheDirectory "$localEnvDir/runtime/test/jest-cache"
-pnpm test:environment --profile test --env-file "$localEnvDir/test.env"
+pnpm typecheck
+pnpm lint:check
+pnpm format:check
+pnpm test:unit
+pnpm build
+pnpm validate:openapi
+pnpm test:integration --profile test --env-file "$localEnvDir/test.env"
+pnpm test:e2e --profile test --env-file "$localEnvDir/test.env"
 ```
 
-Jest mặc định chạy test không cần dependency thật. Suite environment riêng kiểm transaction commit/rollback, Redis TTL và SMTP delivery tới inbox rồi dọn dữ liệu của bài kiểm tra. Kết quả này chưa thay thế nghiệm thu nghiệp vụ Auth/Orders/Payments.
+Jest mặc định chỉ chạy `test/unit`. Integration kiểm HTTP, Mongo transaction, Redis/Lua và SMTP trên dependency test thật; E2E dựng toàn ứng dụng, kiểm probes/auth boundary, body cap, dependency failure/recovery, queue đến inbox và đóng kết nối. Mỗi bài dọn đúng dữ liệu riêng. Test nghiệp vụ legacy ở gốc `test` được chuyển và kiểm theo từng module B3–B8; chưa nằm trong gate B2.
 
 Reset chỉ dùng sau khi dừng API/worker của profile đó. Script xác thực đúng DB/replica set và Redis instance trước khi xóa DB + Redis DB 0; từ chối production, remote và target khác. Không có lệnh xóa volume hoặc reset `.env` cũ.
 
@@ -46,6 +50,22 @@ pnpm env:stop
 ```
 
 B1 chưa seed schema nghiệp vụ đích; schema/index/fixture tăng dần cùng feature từ B2. Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật; upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
+
+## Khung BE và kiểm tra — B2
+
+`src/config` chứa cấu hình có kiểu và validation khi bootstrap. `src/infrastructure` chứa HTTP/Swagger, logging JSON stdout có redaction, Mongo, Redis, BullMQ, throttle, email, storage và health; hạ tầng không import feature. Helper tiền/policy thuần thuộc `src/modules/orders/domain`; producer/processor/template email thuộc `src/modules/auth/notifications`.
+
+`typecheck` biên dịch toàn ứng dụng theo cấu hình hiện tại, kiểm strict riêng phần khung đã chuyển bằng `tsconfig.foundation.json`, và kiểm scripts. Lint/format chỉ kiểm phần khung cùng tests/scripts; module legacy được chuyển sang strict theo từng đợt. B2 chưa nghiệm thu toàn bộ API nghiệp vụ.
+
+Swagger nạp `src/infrastructure/http/openapi.yaml`, đồng bộ byte với `../docs/openapi.yaml` khi có bộ tài liệu. YAML và template email được đóng gói thành runtime assets khi build. Contract mô tả API đích; route nghiệp vụ còn chuyển tiếp cho tới B9.
+
+JSON tối đa 1 MiB; multipart tối đa 6 MiB, mỗi file tối đa 5 MiB. Timeout HTTP 10 giây có thể xảy ra sau khi lệnh ghi đã gửi xuống DB; caller phải đối soát theo contract. Shutdown hooks đóng HTTP, worker/queue, Redis, Mongo và email; `SHUTDOWN_TIMEOUT_MS` mặc định 10000. `TRUST_PROXY=false` mặc định; chỉ khai báo IP/CIDR proxy tin cậy khi triển khai qua proxy.
+
+CI trong `.github/workflows/ci.yml` chạy frozen install, kiểm tra tĩnh, unit, build/OpenAPI rồi integration/E2E bằng dependency riêng. Log/cache/coverage ở Codex ngoài checkout; build thông thường tạo `dist`, không commit.
+
+## Tham khảo legacy
+
+Phần dưới lưu mô tả dự án trước refactor. Quy trình chạy, cấu trúc và contract hiện hành theo phần B1/B2 phía trên và bộ tài liệu hệ thống.
 
 ---
 

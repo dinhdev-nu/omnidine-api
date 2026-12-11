@@ -12,7 +12,7 @@ import {
     ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { ROLE } from "src/common/constants/role.constant";
-import { CurrentUser, Roles } from "src/common/decorators";
+import { CurrentUser, Roles } from 'src/common/decorators';
 import { SlugValidationPipe } from "src/common/pipes/slug.pipe";
 import { swWrap } from "src/common/swagger/api-response.util";
 import { PosService } from "./pos.service";

@@ -1,0 +1,75 @@
+name: Backend CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CODEX_HOME: ${{ runner.temp }}/codex
+      OMNIDINE_STORAGE_TEST_ROOT: ${{ runner.temp }}/omnidine-storage-tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.10.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.20.0
+          cache: pnpm
+
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check lint
+        run: pnpm lint:check
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Check types
+        run: pnpm typecheck
+
+      - name: Run unit tests
+        run: pnpm test:unit
+
+      - name: Build API and runtime assets
+        run: pnpm build
+
+      - name: Check OpenAPI project invariants
+        run: pnpm validate:openapi
+
+      - name: Start isolated test dependencies
+        run: docker compose --project-name omnidine-ci --profile test up -d --wait --wait-timeout 120
+
+      - name: Generate private test environment outside checkout
+        run: pnpm env:setup --output-dir "$RUNNER_TEMP/omnidine"
+
+      - name: Initialize test replica set
+        run: pnpm env:init --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+
+      - name: Check test dependencies and inbox
+        run: pnpm env:check --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+
+      - name: Run integration tests
+        run: pnpm test:integration --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+
+      - name: Run foundation E2E tests
+        run: pnpm test:e2e --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+
+      - name: Stop isolated test dependencies
+        if: always()
+        run: docker compose --project-name omnidine-ci --profile test down --volumes --remove-orphans

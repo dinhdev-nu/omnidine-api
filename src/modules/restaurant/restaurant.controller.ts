@@ -1,3 +1,5 @@
+import { Public } from 'src/infrastructure/http/decorators/public.decorator';
+import { ThrottleCustom } from 'src/infrastructure/throttling/throttle-custom.decorator';
 import {
 	ParseIntPipe,
 	Body,
@@ -31,14 +33,8 @@ import {
 import { Types } from "mongoose";
 import { RESTAURANT_ROLE } from "src/common/constants/restaurant-role.constant";
 import { ROLE } from "src/common/constants/role.constant";
-import {
-	CurrentUser,
-	Public,
-	RestaurantRoles,
-	Roles,
-	ThrottleCustom,
-} from "src/common/decorators";
-import { ParseObjectIdPipe } from "src/common/pipes/parse-id.pipe";
+import { CurrentUser, RestaurantRoles, Roles } from 'src/common/decorators';
+import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { SlugValidationPipe } from "src/common/pipes/slug.pipe";
 import type { AccessTokenPayload } from 'src/modules/auth/types/auth-contracts.types';
 import {
@@ -148,7 +144,7 @@ export class RestaurantController {
 	@Post()
 	async createRestaurant(
 		@Body() dto: CreateRestaurantDto,
-		@CurrentUser("sub", ParseObjectIdPipe) ownerId: Types.ObjectId,
+		@CurrentUser("sub", ObjectIdPipe) ownerId: Types.ObjectId,
 	) {
 		return this.restaurantService.create(dto, ownerId);
 	}
@@ -220,8 +216,8 @@ export class RestaurantController {
 	@Get(":id")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER, RESTAURANT_ROLE.STAFF)
 	async getRestaurantDetail(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-		@CurrentUser("sub", ParseObjectIdPipe) userId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+		@CurrentUser("sub", ObjectIdPipe) userId: Types.ObjectId,
 	) {
 		return this.restaurantService.getRestaurantDetails(restaurantId, userId);
 	}
@@ -251,8 +247,8 @@ export class RestaurantController {
 	@Patch(":id")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateRestaurant(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
-		@CurrentUser("sub", ParseObjectIdPipe) userId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
+		@CurrentUser("sub", ObjectIdPipe) userId: Types.ObjectId,
 		@Body() dto: UpdateRestaurantDto,
 	): Promise<UpdatedResponseDto> {
 		await this.restaurantService.updateRestaurant(dto, restaurantId, userId);
@@ -284,7 +280,7 @@ export class RestaurantController {
 	@Patch(":id/hours")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateOperatingHours(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: UpdateOperatingHoursDto,
 	): Promise<UpdatedResponseDto> {
 		await this.restaurantService.updateOperatingHours(dto, restaurantId);
@@ -316,7 +312,7 @@ export class RestaurantController {
 	@Patch(":id/financial")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateFinancial(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: UpdateRestaurantfinancialDto,
 	): Promise<UpdatedResponseDto> {
 		await this.restaurantService.updateFinancialSettings(dto, restaurantId);
@@ -348,7 +344,7 @@ export class RestaurantController {
 	@Patch(":id/settings")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateSettings(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: UpdateRestaurantSettingsDto,
 	): Promise<RestaurantSettingsUpdateResponseDto> {
 		return this.restaurantService.updateRestaurantSettings(dto, restaurantId);
@@ -379,7 +375,7 @@ export class RestaurantController {
 	@Patch(":id/publish")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updatePublishStatus(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: UpdatePublishStatusDto,
 	): Promise<UpdatePublishStatusResponseDto> {
 		return this.restaurantService.updatePublishStatus(dto.is_published, restaurantId);
@@ -410,7 +406,7 @@ export class RestaurantController {
 	@Patch(":id/online-orders")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateOnlineOrders(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: UpdateOnlineOrdersDto,
 	): Promise<UpdateOnlineOrdersResponseDto> {
 		return this.restaurantService.updateAcceptOnlineOrders(dto.accepts_online_orders, restaurantId);
@@ -441,7 +437,7 @@ export class RestaurantController {
 	@Put(":id/logo")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateRestaurantLogo(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: UpdateRestaurantLogoDto,
 	): Promise<UpdateRestaurantLogoResponseDto> {
 		return this.restaurantService.updateRestaurantLogo(dto, restaurantId);
@@ -472,7 +468,7 @@ export class RestaurantController {
 	@Put(":id/cover")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async updateRestaurantCover(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: UpdateRestaurantCoverDto,
 	): Promise<UpdateRestaurantCoverResponseDto> {
 		return this.restaurantService.updateRestaurantCover(dto, restaurantId);
@@ -503,7 +499,7 @@ export class RestaurantController {
 	@Post(":id/gallery")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async addRestaurantGalleryImage(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Body() dto: AddRestaurantGalleryImageDto,
 	): Promise<GalleryMutationResponseDto> {
 		return this.restaurantService.addRestaurantGalleryImage(dto, restaurantId);
@@ -538,7 +534,7 @@ export class RestaurantController {
 	@Delete(":id/gallery/:index")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async removeRestaurantGalleryImage(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 		@Param("index", ParseIntPipe) index: number,
 	): Promise<GalleryMutationResponseDto> {
 		return this.restaurantService.removeRestaurantGalleryImage(index, restaurantId);
@@ -569,7 +565,7 @@ export class RestaurantController {
 	@Delete(":id")
 	@RestaurantRoles(RESTAURANT_ROLE.OWNER)
 	async deleteRestaurant(
-		@Param("id", ParseObjectIdPipe) restaurantId: Types.ObjectId,
+		@Param("id", ObjectIdPipe) restaurantId: Types.ObjectId,
 	): Promise<DeleteRestaurantResponseDto> {
 		return this.restaurantService.deleteRestaurant(restaurantId);
 	}

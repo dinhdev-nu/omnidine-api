@@ -10,9 +10,7 @@ import {
   reportCommandFailure,
 } from './local-environment';
 
-export async function checkLocalEnvironment(
-  environment: LocalEnvironment,
-): Promise<void> {
+export async function checkLocalEnvironment(environment: LocalEnvironment): Promise<void> {
   const mongoClient = createMongoClient(environment);
   const redis = createRedisClient(environment);
   const smtp = createTransport({
@@ -30,14 +28,12 @@ export async function checkLocalEnvironment(
     await mongoClient.db(environment.target.database).command({ ping: 1 });
     await redis.connect();
     await assertRedisInstance(redis, environment);
-    if ((await redis.ping()) !== 'PONG')
-      throw new Error('The local Redis ping failed.');
+    if ((await redis.ping()) !== 'PONG') throw new Error('The local Redis ping failed.');
     await smtp.verify();
     const inbox = await fetch(`${environment.inboxUrl}/api/v1/messages`, {
       signal: AbortSignal.timeout(5000),
     });
-    if (!inbox.ok)
-      throw new Error(`The local Mailpit inbox returned HTTP ${inbox.status}.`);
+    if (!inbox.ok) throw new Error(`The local Mailpit inbox returned HTTP ${inbox.status}.`);
   } finally {
     smtp.close();
     redis.disconnect();
@@ -46,13 +42,9 @@ export async function checkLocalEnvironment(
 }
 
 async function main(): Promise<void> {
-  const environment = await loadLocalEnvironment(
-    parseLocalArguments(process.argv.slice(2)),
-  );
+  const environment = await loadLocalEnvironment(parseLocalArguments(process.argv.slice(2)));
   await checkLocalEnvironment(environment);
-  console.log(
-    `${environment.profile}: Mongo PRIMARY, Redis and the SMTP inbox are ready.`,
-  );
+  console.log(`${environment.profile}: Mongo PRIMARY, Redis and the SMTP inbox are ready.`);
 }
 
 if (require.main === module) void main().catch(reportCommandFailure);

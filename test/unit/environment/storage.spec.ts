@@ -1,15 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as filesystem } from 'node:fs';
 import { homedir } from 'node:os';
-import {
-  dirname,
-  isAbsolute,
-  join,
-  parse,
-  relative,
-  resolve,
-  sep,
-} from 'node:path';
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import {
   externalEnvironmentDirectory,
   isInsideRepository,
@@ -24,15 +16,9 @@ describe('environment output storage boundaries', () => {
     storageRoot = await externalEnvironmentDirectory(
       process.env.OMNIDINE_STORAGE_TEST_ROOT ??
         process.env.OMNIDINE_OUTPUT_DIR ??
-        join(
-          process.env.CODEX_HOME ?? join(homedir(), '.codex'),
-          'test-artifacts',
-          'omnidine',
-        ),
+        join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'test-artifacts', 'omnidine'),
     );
-    scratchDirectory = await filesystem.mkdtemp(
-      join(storageRoot, 'storage-boundary-'),
-    );
+    scratchDirectory = await filesystem.mkdtemp(join(storageRoot, 'storage-boundary-'));
   });
 
   afterAll(async () => {
@@ -45,16 +31,13 @@ describe('environment output storage boundaries', () => {
       difference.startsWith(`..${sep}`) ||
       isAbsolute(difference)
     ) {
-      throw new Error(
-        'Refusing to clean a storage test path outside its Codex scratch root.',
-      );
+      throw new Error('Refusing to clean a storage test path outside its Codex scratch root.');
     }
     await filesystem.rm(actual, { recursive: true, force: true });
   });
 
   function scratch(): string {
-    if (!scratchDirectory)
-      throw new Error('The Codex scratch directory was not initialized.');
+    if (!scratchDirectory) throw new Error('The Codex scratch directory was not initialized.');
     return scratchDirectory;
   }
 
@@ -80,33 +63,21 @@ describe('environment output storage boundaries', () => {
       target: `${repository}-archive`,
       expected: false,
     },
-  ])(
-    'classifies $name without using filesystem state',
-    ({ target, expected }) => {
-      expect(isInsideRepository(repository, target)).toBe(expected);
-    },
-  );
+  ])('classifies $name without using filesystem state', ({ target, expected }) => {
+    expect(isInsideRepository(repository, target)).toBe(expected);
+  });
 
-  (process.platform === 'win32' ? it : it.skip)(
-    'treats another Windows drive as external',
-    () => {
-      const otherDrive = parse(repository).root.toUpperCase().startsWith('C:')
-        ? 'D:'
-        : 'C:';
-      expect(
-        isInsideRepository(repository, `${otherDrive}\\codex-output`),
-      ).toBe(false);
-    },
-  );
+  (process.platform === 'win32' ? it : it.skip)('treats another Windows drive as external', () => {
+    const otherDrive = parse(repository).root.toUpperCase().startsWith('C:') ? 'D:' : 'C:';
+    expect(isInsideRepository(repository, `${otherDrive}\\codex-output`)).toBe(false);
+  });
 
   it('rejects a relative output path before creating anything', async () => {
-    const mkdir = jest
-      .spyOn(filesystem, 'mkdir')
-      .mockRejectedValue(new Error('Unexpected mkdir'));
+    const mkdir = jest.spyOn(filesystem, 'mkdir').mockRejectedValue(new Error('Unexpected mkdir'));
     try {
-      await expect(
-        externalEnvironmentDirectory('relative-output'),
-      ).rejects.toThrow('absolute path');
+      await expect(externalEnvironmentDirectory('relative-output')).rejects.toThrow(
+        'absolute path',
+      );
       expect(mkdir).not.toHaveBeenCalled();
     } finally {
       mkdir.mockRestore();
@@ -117,13 +88,9 @@ describe('environment output storage boundaries', () => {
     const parent = join(repository, `codex-storage-rejection-${randomUUID()}`);
     const target = join(parent, 'logs');
     expect(existsSync(parent)).toBe(false);
-    const mkdir = jest
-      .spyOn(filesystem, 'mkdir')
-      .mockRejectedValue(new Error('Unexpected mkdir'));
+    const mkdir = jest.spyOn(filesystem, 'mkdir').mockRejectedValue(new Error('Unexpected mkdir'));
     try {
-      await expect(externalEnvironmentDirectory(target)).rejects.toThrow(
-        'outside the repository',
-      );
+      await expect(externalEnvironmentDirectory(target)).rejects.toThrow('outside the repository');
       expect(mkdir).not.toHaveBeenCalled();
       expect(existsSync(parent)).toBe(false);
       expect(existsSync(target)).toBe(false);
@@ -142,9 +109,7 @@ describe('environment output storage boundaries', () => {
       process.platform === 'win32' ? 'junction' : 'dir',
     );
     expect(existsSync(repositoryChild)).toBe(false);
-    const mkdir = jest
-      .spyOn(filesystem, 'mkdir')
-      .mockRejectedValue(new Error('Unexpected mkdir'));
+    const mkdir = jest.spyOn(filesystem, 'mkdir').mockRejectedValue(new Error('Unexpected mkdir'));
     try {
       await expect(
         externalEnvironmentDirectory(join(junction, missingName, 'logs')),
@@ -165,9 +130,7 @@ describe('environment output storage boundaries', () => {
     const actual = await filesystem.realpath(directory);
     expect(await externalEnvironmentDirectory(directory)).toBe(actual);
     expect(await externalEnvironmentDirectory(directory)).toBe(actual);
-    expect(await filesystem.readFile(marker, 'utf8')).toBe(
-      'existing Codex output',
-    );
+    expect(await filesystem.readFile(marker, 'utf8')).toBe('existing Codex output');
     expect(await filesystem.readdir(directory)).toEqual(['keep.txt']);
   });
 

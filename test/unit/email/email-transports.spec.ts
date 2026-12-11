@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { AppConfigService } from 'src/config/config.service';
-import { EmailTransportKind } from 'src/config/configs/mail.config';
-import type { IMailConfig } from 'src/config/configs/mail.config';
+import { EmailTransportKind } from 'src/config/email.config';
+import type { IMailConfig } from 'src/config/email.config';
 import { InboxEmailTransport } from 'src/infrastructure/email/inbox-email.transport';
 import { SendgridEmailTransport } from 'src/infrastructure/email/sendgrid-email.transport';
 import { UploadEnabledGuard } from 'src/modules/upload/guards/upload-enabled.guard';
@@ -75,9 +75,7 @@ describe('B1 email and upload boundaries', () => {
   });
 
   it('refuses remote SMTP even if configuration validation was bypassed', async () => {
-    const inbox = new InboxEmailTransport(
-      configuration({ host: 'smtp.example.com' }),
-    );
+    const inbox = new InboxEmailTransport(configuration({ host: 'smtp.example.com' }));
     await expect(inbox.send(message)).rejects.toThrow('local SMTP inbox');
     expect(mockInboxSend).not.toHaveBeenCalled();
   });

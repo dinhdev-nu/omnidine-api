@@ -1,25 +1,36 @@
-import { Global, Module } from "@nestjs/common";
-import { ConfigModule } from "@nestjs/config";
-import { validate } from "./validation/env.validation";
-import { appConfig, clientConfig, corsConfig, databaseConfig, jwtConfig, oauth2Config, logConfig, mailConfig, throttlerConfig, uploadConfig } from "./configs";
-import { AppConfigService } from "./config.service";
+import { Global, Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { appConfig, clientConfig, corsConfig, logConfig } from './app.config';
+import { authConfig, oauthConfig } from './auth.config';
+import { AppConfigService } from './config.service';
+import { databaseConfig } from './database.config';
+import emailConfig from './email.config';
+import { validate } from './env.validation';
+import storageConfig from './storage.config';
+import throttlingConfig from './throttling.config';
 
-// Wrap ConfigModule 
 @Global()
 @Module({
-    imports: [
-        ConfigModule.forRoot({
-            isGlobal: true,
-            envFilePath: process.env.OMNIDINE_ENV_FILE ?? '.env',
-            validate, // Validate env raw and convert to class instance
-            load: [ 
-                appConfig, clientConfig, corsConfig, mailConfig,
-                databaseConfig, jwtConfig, oauth2Config, logConfig, 
-                throttlerConfig, uploadConfig
-            ]
-        })
-    ],
-    providers: [AppConfigService],
-    exports: [AppConfigService]
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: process.env.OMNIDINE_ENV_FILE ?? '.env',
+      validate,
+      load: [
+        appConfig,
+        authConfig,
+        databaseConfig,
+        emailConfig,
+        storageConfig,
+        throttlingConfig,
+        corsConfig,
+        logConfig,
+        clientConfig,
+        oauthConfig,
+      ],
+    }),
+  ],
+  providers: [AppConfigService],
+  exports: [AppConfigService],
 })
 export class AppConfigModule {}

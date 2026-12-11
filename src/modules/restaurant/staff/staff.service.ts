@@ -1,3 +1,4 @@
+import { RedisService } from 'src/infrastructure/redis/redis.service';
 import {
   toStaffCreateResponse,
   toStaffListResponse,
@@ -17,7 +18,6 @@ import { responseCacheKey } from 'src/common/utils/response.util';
 import type { CachedStaff, StaffLookup } from './types/staff-cache.types';
 import { Inject, Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
-import Redis from "ioredis";
 import { INJECTION_TOKEN } from "src/common/constants/injection-token.constant";
 import { ERROR_CODE } from "src/common/constants/error-code.constant";
 import {
@@ -76,8 +76,7 @@ export class StaffService {
         @Inject(INJECTION_TOKEN.ORDER_REPOSITORY)
         private readonly orderRepository: IOrderRepository,
 
-        @Inject(INJECTION_TOKEN.REDIS_CLIENT)
-        private readonly redis: Redis,
+        private readonly redisConnection: RedisService,
     ) {}
 
     async createStaff(
@@ -148,7 +147,7 @@ export class StaffService {
 
         const cacheKey = `${CACHE_STAFF_LIST_KEY_PREFIX}${resId.toString()}`;
         if (useCache) {
-            const cached = await this.redis.get(cacheKey);
+            const cached = await this.redisConnection.client.get(cacheKey);
             if (cached) {
                 return JSON.parse(cached) as IPaginatedResult<StaffListResponse>;
             }
@@ -175,7 +174,7 @@ export class StaffService {
         };
 
         if (useCache) {
-            await this.redis.set(
+            await this.redisConnection.client.set(
                 cacheKey,
                 JSON.stringify(response),
                 "EX",
@@ -514,7 +513,7 @@ export class StaffService {
         userId: Types.ObjectId,
     ): Promise<StaffLookup> {
         const cacheKey = `${CACHE_STAFF_AUTH_KEY_PREFIX}${userId.toString()}:${resId.toString()}`;
-        const cached = await this.redis.get(cacheKey);
+        const cached = await this.redisConnection.client.get(cacheKey);
         if (cached) {
             const staff = JSON.parse(cached) as CachedStaff;
             if (
@@ -535,8 +534,8 @@ export class StaffService {
             );
         }
 
-        await this.redis.set(cacheKey, JSON.stringify(staff), "EX", CACHE_STAFF_AUTH_TTL_SECONDS);
-        await this.redis.set(
+        await this.redisConnection.client.set(cacheKey, JSON.stringify(staff), "EX", CACHE_STAFF_AUTH_TTL_SECONDS);
+        await this.redisConnection.client.set(
             `${CACHE_STAFF_DETAIL_KEY_PREFIX}${staff._id.toString()}`,
             JSON.stringify(staff),
             "EX",
@@ -551,7 +550,7 @@ export class StaffService {
         staffId: Types.ObjectId,
     ): Promise<StaffLookup> {
         const cacheKey = `${CACHE_STAFF_DETAIL_KEY_PREFIX}${staffId.toString()}`;
-        const cached = await this.redis.get(cacheKey);
+        const cached = await this.redisConnection.client.get(cacheKey);
         if (cached) {
             const staff = JSON.parse(cached) as CachedStaff;
             if (ObjectIdUtil.isSameObjectId(ObjectIdUtil.toObjectId(staff.restaurant_id, "restaurant_id"), resId)) {
@@ -569,7 +568,7 @@ export class StaffService {
             );
         }
 
-        await this.redis.set(cacheKey, JSON.stringify(staff), "EX", CACHE_STAFF_DETAIL_TTL_SECONDS);
+        await this.redisConnection.client.set(cacheKey, JSON.stringify(staff), "EX", CACHE_STAFF_DETAIL_TTL_SECONDS);
 
         return staff;
     }
@@ -613,7 +612,7 @@ export class StaffService {
         }
 
         if (keys.size > 0) {
-            await this.redis.del(...Array.from(keys));
+            await this.redisConnection.client.del(...Array.from(keys));
         }
     }
     
@@ -674,9 +673,9 @@ export class StaffService {
         ttlSeconds: number,
         message: string,
     ): Promise<void> {
-        const count = await this.redis.incr(key);
+        const count = await this.redisConnection.client.incr(key);
         if (count === 1) {
-            await this.redis.expire(key, ttlSeconds);
+            await this.redisConnection.client.expire(key, ttlSeconds);
         }
         if (count > limit) {
             throw new TooManyRequestException(ERROR_CODE.TOO_MANY_REQUESTS, message);

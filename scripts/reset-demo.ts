@@ -14,9 +14,7 @@ export function assertResetConfirmation(
   confirmation?: string,
 ): void {
   if (confirmation !== environment.target.database) {
-    throw new Error(
-      `Reset requires --confirm ${environment.target.database} exactly.`,
-    );
+    throw new Error(`Reset requires --confirm ${environment.target.database} exactly.`);
   }
 }
 

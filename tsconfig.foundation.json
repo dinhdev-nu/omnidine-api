@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitAny": true,
+    "strictBindCallApply": true,
+    "strictPropertyInitialization": true,
+    "noFallthroughCasesInSwitch": true,
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [
+    "src/config/*.ts",
+    "src/infrastructure/**/*.ts",
+    "src/modules/orders/**/*.ts",
+    "src/modules/auth/notifications/**/*.ts",
+    "test/unit/**/*.ts",
+    "test/integration/**/*.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

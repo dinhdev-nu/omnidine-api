@@ -10,6 +10,7 @@ import {
 export async function runLocal(
   argv: readonly string[],
   testEnvironment = false,
+  suite: 'environment' | 'integration' | 'e2e' = 'environment',
 ): Promise<void> {
   const options = parseLocalArguments(argv);
   if (testEnvironment && options.profile !== 'test')
@@ -25,35 +26,22 @@ export async function runLocal(
   }
   const outputDirectory = environment.values.OMNIDINE_OUTPUT_DIR;
   if (!outputDirectory || !isAbsolute(outputDirectory))
-    throw new Error(
-      'OMNIDINE_OUTPUT_DIR must be an absolute directory outside the repository.',
-    );
+    throw new Error('OMNIDINE_OUTPUT_DIR must be an absolute directory outside the repository.');
   const actualOutput = await externalEnvironmentDirectory(outputDirectory);
-  const logDirectory = await externalEnvironmentDirectory(
-    join(actualOutput, 'logs'),
-  );
-  const uploadDirectory = await externalEnvironmentDirectory(
-    join(actualOutput, 'uploads'),
-  );
-  const cacheDirectory = await externalEnvironmentDirectory(
-    join(actualOutput, 'jest-cache'),
-  );
+  const logDirectory = await externalEnvironmentDirectory(join(actualOutput, 'logs'));
+  const uploadDirectory = await externalEnvironmentDirectory(join(actualOutput, 'uploads'));
+  const cacheDirectory = await externalEnvironmentDirectory(join(actualOutput, 'jest-cache'));
   const args = testEnvironment
     ? [
         require.resolve('jest/bin/jest'),
         '--config',
-        'test/jest-environment.json',
+        suite === 'environment' ? 'test/jest-environment.json' : 'jest.config.ts',
+        ...(suite === 'environment' ? [] : ['--selectProjects', suite]),
         '--runInBand',
         '--cacheDirectory',
         cacheDirectory,
       ]
-    : [
-        '-r',
-        'ts-node/register',
-        '-r',
-        'tsconfig-paths/register',
-        'src/main.ts',
-      ];
+    : ['-r', 'ts-node/register', '-r', 'tsconfig-paths/register', 'src/main.ts'];
   const child = spawn(process.execPath, args, {
     cwd: resolve(__dirname, '..'),
     env: {
@@ -63,20 +51,22 @@ export async function runLocal(
       UPLOAD_DESTINATION: uploadDirectory,
       OMNIDINE_ENV_FILE: environment.envFile,
     },
-    stdio: 'inherit',
+    stdio: testEnvironment ? 'inherit' : ['inherit', 'inherit', 'inherit', 'ipc'],
     shell: false,
   });
   const forwardSignal = (): void => {
-    child.kill('SIGTERM');
+    if (!testEnvironment && process.platform === 'win32' && child.connected) {
+      child.send('omnidine.shutdown');
+    } else {
+      child.kill('SIGTERM');
+    }
   };
   process.once('SIGINT', forwardSignal);
   process.once('SIGTERM', forwardSignal);
   try {
     const exitCode = await new Promise<number>((resolveExit, reject) => {
       child.once('error', reject);
-      child.once('exit', (code, signal) =>
-        resolveExit(code ?? (signal ? 1 : 0)),
-      );
+      child.once('exit', (code, signal) => resolveExit(code ?? (signal ? 1 : 0)));
     });
     process.exitCode = exitCode;
   } finally {
@@ -85,5 +75,4 @@ export async function runLocal(
   }
 }
 
-if (require.main === module)
-  void runLocal(process.argv.slice(2)).catch(reportCommandFailure);
+if (require.main === module) void runLocal(process.argv.slice(2)).catch(reportCommandFailure);

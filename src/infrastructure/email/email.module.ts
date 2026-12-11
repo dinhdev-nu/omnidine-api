@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AppConfigService } from 'src/config/config.service';
-import { EmailTransportKind } from 'src/config/configs/mail.config';
+import { EmailTransportKind } from 'src/config/email.config';
 import { EMAIL_TRANSPORT } from './email-transport.types';
 import type { EmailTransport } from './email-transport.types';
 import { InboxEmailTransport } from './inbox-email.transport';
@@ -18,9 +18,7 @@ import { SendgridEmailTransport } from './sendgrid-email.transport';
         inbox: InboxEmailTransport,
         sendgrid: SendgridEmailTransport,
       ): EmailTransport =>
-        config.mail.transport === EmailTransportKind.SENDGRID
-          ? sendgrid
-          : inbox,
+        config.mail.transport === EmailTransportKind.SENDGRID ? sendgrid : inbox,
     },
   ],
   exports: [EMAIL_TRANSPORT],

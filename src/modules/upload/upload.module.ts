@@ -1,20 +1,12 @@
 import { Module } from '@nestjs/common';
-import { UploadService } from './upload.service';
-import { UploadController } from './upload.controller';
-import { MulterModule } from '@nestjs/platform-express';
-import { AppConfigService } from 'src/config/config.service';
-import { multerConfig } from './config/multer.config';
-import { CloudinaryProvider } from './providers/cloudinary.provider';
+import { StorageModule } from 'src/infrastructure/storage/storage.module';
 import { UploadEnabledGuard } from './guards/upload-enabled.guard';
+import { UploadController } from './upload.controller';
+import { UploadService } from './upload.service';
 
 @Module({
-  imports: [
-    MulterModule.registerAsync({
-      inject: [AppConfigService],
-      useFactory: (config: AppConfigService) => multerConfig(config),
-    }),
-  ],
+  imports: [StorageModule],
   controllers: [UploadController],
-  providers: [UploadService, UploadEnabledGuard, CloudinaryProvider],
+  providers: [UploadService, UploadEnabledGuard],
 })
 export class UploadModule {}

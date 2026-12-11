@@ -32,23 +32,13 @@ describe('local reset target boundaries', () => {
     { argv: [] },
     { argv: ['--profile', 'production', '--env-file', options.envFile] },
     {
-      argv: [
-        '--profile',
-        'test',
-        '--profile',
-        'demo',
-        '--env-file',
-        options.envFile,
-      ],
+      argv: ['--profile', 'test', '--profile', 'demo', '--env-file', options.envFile],
     },
     { argv: ['--profile', 'test', '--env-file', options.envFile, '--all'] },
     { argv: ['--profile', 'test', '--env-file'] },
-  ])(
-    'rejects missing, duplicate, unknown or unsupported arguments: %j',
-    ({ argv }) => {
-      expect(() => parseLocalArguments(argv, true)).toThrow();
-    },
-  );
+  ])('rejects missing, duplicate, unknown or unsupported arguments: %j', ({ argv }) => {
+    expect(() => parseLocalArguments(argv, true)).toThrow();
+  });
 
   it.each([
     ['NODE_ENV', 'production'],
@@ -65,10 +55,7 @@ describe('local reset target boundaries', () => {
       'MONGO_URI',
       'mongodb://127.0.0.1:27118/production?replicaSet=omnidine-test&directConnection=true',
     ],
-    [
-      'MONGO_URI',
-      'mongodb://127.0.0.1:27118/omnidine_test?replicaSet=other&directConnection=true',
-    ],
+    ['MONGO_URI', 'mongodb://127.0.0.1:27118/omnidine_test?replicaSet=other&directConnection=true'],
     [
       'MONGO_URI',
       'mongodb://127.0.0.1:27118/omnidine_test?replicaSet=omnidine-test&directConnection=true&replicaSet=other',
@@ -79,20 +66,14 @@ describe('local reset target boundaries', () => {
     ['SMTP_HOST', 'smtp.example'],
     ['MAIL_INBOX_URL', 'http://127.0.0.1:18025'],
   ])('rejects a target escape through %s=%s', (key, value) => {
-    expect(() =>
-      validateLocalEnvironment(options, { ...testValues(), [key]: value }),
-    ).toThrow();
+    expect(() => validateLocalEnvironment(options, { ...testValues(), [key]: value })).toThrow();
   });
 
   it('rejects reset until the exact selected database has been confirmed', () => {
     const environment = validateLocalEnvironment(options, testValues());
     expect(() => assertResetConfirmation(environment)).toThrow();
-    expect(() =>
-      assertResetConfirmation(environment, 'omnidine_demo'),
-    ).toThrow();
-    expect(() =>
-      assertResetConfirmation(environment, 'omnidine_test'),
-    ).not.toThrow();
+    expect(() => assertResetConfirmation(environment, 'omnidine_demo')).toThrow();
+    expect(() => assertResetConfirmation(environment, 'omnidine_test')).not.toThrow();
   });
 
   it('rejects an in-repository path whose first directory happens to start with two dots', () => {
@@ -112,8 +93,6 @@ describe('local reset target boundaries', () => {
       process.platform === 'win32'
         ? 'C:\\Users\\ACER\\.codex\\local-environments\\test.env'
         : join(tmpdir(), 'omnidine-codex', 'test.env');
-    expect(
-      validateLocalEnvironment({ ...options, envFile }, testValues()).envFile,
-    ).toBe(envFile);
+    expect(validateLocalEnvironment({ ...options, envFile }, testValues()).envFile).toBe(envFile);
   });
 });

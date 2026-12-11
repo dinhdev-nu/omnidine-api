@@ -28,7 +28,26 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'warn',
-      '@typescript-eslint/no-unsafe-argument': 'warn'
+      '@typescript-eslint/no-unsafe-argument': 'warn',
+    },
+  },
+  {
+    files: [
+      'src/config/*.ts',
+      'src/infrastructure/**/*.ts',
+      'src/modules/orders/**/*.ts',
+      'src/modules/auth/notifications/**/*.ts',
+      'scripts/**/*.ts',
+      'test/unit/**/*.ts',
+      'test/integration/**/*.ts',
+      'test/e2e/**/*.ts',
+      'src/main.ts',
+      'src/app.module.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-unsafe-argument': 'error',
     },
   },
 );

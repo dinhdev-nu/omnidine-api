@@ -8,16 +8,11 @@ import type { LocalProfile } from './local-environment';
 
 function serializeValue(value: string): string {
   if (/[\r\n"\\]/u.test(value))
-    throw new Error(
-      'Environment paths cannot contain quotes, backslashes or newlines.',
-    );
+    throw new Error('Environment paths cannot contain quotes, backslashes or newlines.');
   return `"${value}"`;
 }
 
-function profileValues(
-  profile: LocalProfile,
-  directory: string,
-): Record<string, string> {
+function profileValues(profile: LocalProfile, directory: string): Record<string, string> {
   const target = LOCAL_TARGETS[profile];
   const runtime = join(directory, 'runtime', profile).replaceAll('\\', '/');
   return {
@@ -37,8 +32,7 @@ function profileValues(
     OTP_HASH_SECRET: randomBytes(48).toString('base64url'),
     CORS_ORIGIN: 'http://localhost:4028,http://127.0.0.1:4028',
     CORS_METHODS: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    CORS_ALLOWED_HEADERS:
-      'Content-Type,Accept,Authorization,X-Requested-With,X-Correlation-ID',
+    CORS_ALLOWED_HEADERS: 'Content-Type,Accept,Authorization,X-Requested-With,X-Correlation-ID',
     CORS_CREDENTIALS: 'true',
     CLIENT_URL: 'http://localhost:4028',
     EMAIL_TRANSPORT: 'inbox',
@@ -78,9 +72,7 @@ export async function setupEnvironment(argv: readonly string[]): Promise<void> {
   }
   const directory = argv[1] ?? defaultDirectory;
   if (!isAbsolute(directory))
-    throw new Error(
-      '--output-dir must be an absolute path outside the repository.',
-    );
+    throw new Error('--output-dir must be an absolute path outside the repository.');
   const actualDirectory = await externalEnvironmentDirectory(directory);
 
   // Refuse rotation on repeated setup: existing profiles keep their sessions and keys.
@@ -88,9 +80,7 @@ export async function setupEnvironment(argv: readonly string[]): Promise<void> {
     const file = join(actualDirectory, `${profile}.env`);
     try {
       await stat(file);
-      throw new Error(
-        `${file} already exists; setup never overwrites local credentials.`,
-      );
+      throw new Error(`${file} already exists; setup never overwrites local credentials.`);
     } catch (error: unknown) {
       if (
         typeof error !== 'object' ||
@@ -109,11 +99,10 @@ export async function setupEnvironment(argv: readonly string[]): Promise<void> {
       .map(([key, value]) => `${key}=${serializeValue(value)}`)
       .join('\n');
     const file = join(actualDirectory, `${profile}.env`);
-    await writeFile(
-      file,
-      `# Generated local ${profile} profile. Keep private.\n${content}\n`,
-      { flag: 'wx', mode: 0o600 },
-    );
+    await writeFile(file, `# Generated local ${profile} profile. Keep private.\n${content}\n`, {
+      flag: 'wx',
+      mode: 0o600,
+    });
     console.log(`Created ${profile} environment: ${file}`);
   }
 }
