@@ -150,6 +150,38 @@ export class OrderRepository implements OnModuleInit {
     return { records, total };
   }
 
+  async completeIfVersionMatches(
+    current: OrderRecord,
+    paymentId: Types.ObjectId,
+    completedAt: Date,
+    session: ClientSession,
+  ): Promise<OrderRecord | null> {
+    return this.orders
+      .findOneAndUpdate(
+        {
+          _id: current._id,
+          restaurant_id: current.restaurant_id,
+          __v: current.__v,
+          status: ORDER_STATUS.CONFIRMED,
+          payment_status: 'unpaid',
+          payment_id: null,
+        },
+        {
+          $set: {
+            status: ORDER_STATUS.COMPLETED,
+            payment_status: 'paid',
+            payment_id: paymentId,
+            completed_at: completedAt,
+            updated_at: completedAt,
+          },
+          $inc: { __v: 1 },
+        },
+        { new: true, session, runValidators: true, timestamps: false },
+      )
+      .lean<OrderRecord>()
+      .exec();
+  }
+
   async findOpenByIdInTable(
     orderId: Types.ObjectId,
     restaurantId: Types.ObjectId,

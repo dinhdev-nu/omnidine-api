@@ -4,6 +4,7 @@ import { UserSessionSchema } from 'src/modules/auth/persistence/user-session.sch
 import { MenuCategorySchema } from 'src/modules/menu/persistence/menu-category.schema';
 import { MenuItemSchema } from 'src/modules/menu/persistence/menu-item.schema';
 import { OrderSchema } from 'src/modules/orders/persistence/order.schema';
+import { PaymentSchema } from 'src/modules/payments/persistence/payment.schema';
 import { RestaurantSchema } from 'src/modules/restaurants/persistence/restaurant.schema';
 import { MembershipSchema } from 'src/modules/staff/persistence/membership.schema';
 import { UserSchema } from 'src/modules/users/persistence/user.schema';
@@ -26,6 +27,7 @@ const INDEXES = [
   { collection: 'menu_items', schema: MenuItemSchema },
   { collection: 'orders', schema: OrderSchema },
   { collection: 'tables', schema: TableSchema },
+  { collection: 'payments', schema: PaymentSchema },
 ];
 
 async function replaceRetiredTableIndexes(database: mongo.Db): Promise<void> {
@@ -98,6 +100,35 @@ async function replaceRetiredTableIndexes(database: mongo.Db): Promise<void> {
   }
 }
 
+async function removeRetiredPaymentIndexes(database: mongo.Db): Promise<void> {
+  const payments = database.collection('payments');
+  const retired: Readonly<Record<string, Record<string, number>>> = {
+    idx_payment_expires: { status: 1, expires_at: 1 },
+    idx_payment_order: { order_id: 1 },
+    idx_payment_status: { restaurant_id: 1, status: 1 },
+    idx_payment_method: { restaurant_id: 1, method: 1 },
+    idx_payment_date: { restaurant_id: 1, created_at: 1 },
+  };
+  const indexes = await payments.indexes();
+  const removable: string[] = [];
+  for (const index of indexes) {
+    if (!index.name || !Object.hasOwn(retired, index.name)) continue;
+    const expected = retired[index.name];
+    if (
+      !expected ||
+      JSON.stringify(index.key) !== JSON.stringify(expected) ||
+      index.unique === true ||
+      index.sparse === true ||
+      index.partialFilterExpression !== undefined ||
+      index.expireAfterSeconds !== undefined
+    )
+      throw new Error('A retired Payment index has an unexpected definition; it was preserved.');
+    removable.push(index.name);
+  }
+  // Target constraints already exist before removing obsolete non-unique lookup indexes.
+  for (const name of removable) await payments.dropIndex(name);
+}
+
 export async function ensureIndexes(options: LocalCommandOptions): Promise<void> {
   const environment = await loadLocalEnvironment(options);
   const client = createMongoClient(environment);
@@ -120,6 +151,8 @@ export async function ensureIndexes(options: LocalCommandOptions): Promise<void>
         });
       }
     }
+
+    await removeRetiredPaymentIndexes(database);
 
     // The retired HR field must not enforce uniqueness on the new membership records.
     const staff = database.collection('staff');
