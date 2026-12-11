@@ -3,6 +3,8 @@ import { Types } from 'mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { AppConfigService } from 'src/config/config.service';
 import { AuthTokenService } from 'src/modules/auth/auth-token.service';
+import { AuthService } from 'src/modules/auth/auth.service';
+import { UsersService } from 'src/modules/users/users.service';
 import { UserRepository } from 'src/modules/users/persistence/user.repository';
 import { User } from 'src/modules/users/persistence/user.schema';
 import { UserSession } from 'src/modules/auth/persistence/user-session.schema';
@@ -220,6 +222,92 @@ describe('Users and Auth through real HTTP, Mongo transactions, Redis and inbox'
       );
     },
   );
+
+  it('rejects unknown query parameters on every Auth and self-profile operation before running a use case', async () => {
+    const user = await state.fixture();
+    const signedIn = await login(user.email);
+    const auth = state.app.get(AuthService);
+    const users = state.app.get(UsersService);
+    const calls = [
+      ...(
+        [
+          'register',
+          'verifyEmail',
+          'resendVerification',
+          'login',
+          'refresh',
+          'logout',
+          'changePassword',
+          'forgotPassword',
+          'verifyReset',
+          'resetPassword',
+        ] as const
+      ).map((method) => jest.spyOn(auth, method)),
+      jest.spyOn(users, 'getProfile'),
+      jest.spyOn(users, 'updateProfile'),
+    ];
+    const cases: { path: string; method: 'GET' | 'POST' | 'PATCH'; body?: unknown }[] = [
+      {
+        path: '/auths/register',
+        method: 'POST',
+        body: { email: user.email, password: PASSWORD, full_name: 'New User' },
+      },
+      {
+        path: '/auths/verify-otp',
+        method: 'POST',
+        body: { email: user.email, otp: '123456' },
+      },
+      { path: '/auths/resend-otp', method: 'POST', body: { email: user.email } },
+      {
+        path: '/auths/login',
+        method: 'POST',
+        body: { email: user.email, password: PASSWORD },
+      },
+      { path: '/auths/refresh-token', method: 'POST', body: {} },
+      { path: '/auths/logout', method: 'POST', body: {} },
+      {
+        path: '/auths/change-password',
+        method: 'POST',
+        body: { current_password: PASSWORD, new_password: 'Replacement123!' },
+      },
+      { path: '/auths/forgot-password', method: 'POST', body: { email: user.email } },
+      {
+        path: '/auths/reset-password/verify-otp',
+        method: 'POST',
+        body: { session_token: 'a'.repeat(64), otp: '123456' },
+      },
+      {
+        path: '/auths/reset-password',
+        method: 'POST',
+        body: { reset_grant: 'a'.repeat(64), new_password: 'Replacement123!' },
+      },
+      { path: '/users/me', method: 'GET' },
+      { path: '/users/me', method: 'PATCH', body: { full_name: 'Changed' } },
+    ];
+    for (const operation of cases) {
+      const result = await state.request(`${operation.path}?unexpected=1`, operation.body, {
+        method: operation.method,
+        token: token(signedIn),
+        cookie: cookie(signedIn),
+      });
+      expect(result.status).toBe(400);
+      expect(result.body).toMatchObject({
+        errorCode: 'VALIDATION_001',
+        details: { reason: 'INVALID_PAYLOAD' },
+      });
+      expect(result.cookie).toBeNull();
+    }
+    for (const call of calls) expect(call).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+    const rotated = await state.request('/auths/refresh-token', {}, { cookie: cookie(signedIn) });
+    expect(rotated.status).toBe(200);
+    expect(
+      (await state.request('/users/me', undefined, { token: token(rotated) })).data,
+    ).toMatchObject({
+      full_name: user.full_name,
+      phone: null,
+    });
+  });
 
   it('allows only one concurrent refresh and preserves the winning session and cookie', async () => {
     const user = await state.fixture();

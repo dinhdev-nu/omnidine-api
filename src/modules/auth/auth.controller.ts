@@ -4,6 +4,7 @@ import { AppConfigService } from 'src/config/config.service';
 import { Public } from 'src/infrastructure/http/decorators/public.decorator';
 import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
+import { NoQueryGuard } from 'src/infrastructure/http/guards/no-query.guard';
 import { ThrottleCustom } from 'src/infrastructure/throttling/throttle-custom.decorator';
 import { AUTH_POLICY } from './auth.constants';
 import { AuthService } from './auth.service';
@@ -32,6 +33,7 @@ function emptyBody(body: unknown): void {
 }
 
 @Controller('auths')
+@UseGuards(NoQueryGuard)
 export class AuthController {
   constructor(
     private readonly auth: AuthService,

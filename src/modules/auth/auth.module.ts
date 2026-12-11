@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { BullModule } from '@nestjs/bullmq';
 import { EmailModule } from 'src/infrastructure/email/email.module';
+import { NoQueryGuard } from 'src/infrastructure/http/guards/no-query.guard';
 import { QueueModule } from 'src/infrastructure/queue/queue.module';
 import { ThrottlingModule } from 'src/infrastructure/throttling/throttling.module';
 import { UsersPersistenceModule } from 'src/modules/users/persistence/users-persistence.module';
@@ -31,6 +32,7 @@ import { AUTH_NOTIFICATION_QUEUE } from './notifications/auth-notification-job.t
   ],
   controllers: [AuthController],
   providers: [
+    NoQueryGuard,
     AuthService,
     AuthTokenService,
     AccountSessionGuard,
