@@ -1,6 +1,7 @@
 import { mongo, Types } from 'mongoose';
 import type { ClientSession } from 'mongoose';
 import { randomUUID } from 'node:crypto';
+import { AppLoggerService } from 'src/infrastructure/logging/logger.service';
 import { MongoTransactionService } from 'src/infrastructure/mongo/mongo-transaction.service';
 import { OrderRepository } from 'src/modules/orders/persistence/order.repository';
 import { PaymentRepository } from 'src/modules/payments/persistence/payment.repository';
@@ -104,6 +105,37 @@ describe('Checkout, receipt snapshots and single settlement through real HTTP/Mo
       processed_by_user_id: staff.id.toHexString(),
       receipt: { processed_by: { user_id: staff.id.toHexString(), full_name: staff.fullName } },
     });
+    const paymentId = new Types.ObjectId(string(record(result.data.payment).id));
+    const orderId = new Types.ObjectId(string(order.id));
+    const tableId = new Types.ObjectId(string(scenario.table.id));
+    const beforePayment = await state.db.collection('payments').findOne({ _id: paymentId });
+    const beforeOrder = await state.db.collection('orders').findOne({ _id: orderId });
+    const beforeTable = await state.db.collection('tables').findOne({ _id: tableId });
+    expect(beforePayment).not.toBeNull();
+    expect(beforeOrder).not.toBeNull();
+    expect(beforeTable).not.toBeNull();
+    const changed = await state.checkout(
+      scenario,
+      order,
+      { ...input, reference_number: 'VCB-456' },
+      staff,
+    );
+    expect(changed.status).toBe(409);
+    expect(changed.body.details).toMatchObject({ reason: 'IDEMPOTENCY_KEY_REUSED' });
+    expect(await state.db.collection('payments').findOne({ _id: paymentId })).toEqual(
+      beforePayment,
+    );
+    expect(await state.db.collection('payments').countDocuments({ order_id: orderId })).toBe(1);
+    expect(await state.db.collection('orders').findOne({ _id: orderId })).toEqual(beforeOrder);
+    expect(await state.db.collection('tables').findOne({ _id: tableId })).toEqual(beforeTable);
+    const loaded = await state.request(
+      `/restaurants/${scenario.restaurantId}/payments/${paymentId.toHexString()}`,
+      undefined,
+      { token: staff.token },
+    );
+    expect(loaded.status).toBe(200);
+    expect(loaded.data).toEqual(result.data.payment);
+    expect(await state.getOrder(scenario, string(order.id))).toEqual(result.data.order);
     const replay = await state.checkout(scenario, order, input, staff);
     expect(replay.status).toBe(200);
     expect(replay.data).toEqual({ ...result.data, table: null, idempotent: true });
@@ -560,9 +592,22 @@ describe('Checkout, receipt snapshots and single settlement through real HTTP/Mo
       .collection('tables')
       .updateOne({ _id: tableId }, { $set: { active_order_id: newerOrderId } });
     const beforeOrder = await state.getOrder(scenario, string(order.id));
+    const warn = jest.spyOn(state.app.get(AppLoggerService), 'warn');
     const result = await state.checkout(scenario, order);
     expect(result.status).toBe(409);
     expect(result.body.details).toMatchObject({ reason: 'TABLE_ORDER_MISMATCH' });
+    const correlationId = string(result.body.correlationId);
+    expect(correlationId).toMatch(/^[A-Za-z0-9._:-]{1,128}$/u);
+    expect(warn).toHaveBeenCalledWith(
+      'HTTP request rejected',
+      expect.objectContaining({
+        correlationId,
+        method: 'POST',
+        path: `/restaurants/${scenario.restaurantId}/orders/${string(order.id)}/payments`,
+        statusCode: 409,
+        reason: 'TABLE_ORDER_MISMATCH',
+      }),
+    );
     expect(await state.getOrder(scenario, string(order.id))).toEqual(beforeOrder);
     expect(
       await state.db

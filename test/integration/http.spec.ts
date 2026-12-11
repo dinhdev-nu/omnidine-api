@@ -58,6 +58,14 @@ class FoundationController {
     );
   }
 
+  @Get('unsafe-details')
+  unsafeDetails(): never {
+    throw new ApiException(409, ERROR_CODES.CONFLICT, 'Order changed.', {
+      reason: 'password=secret',
+      field_errors: { password: ['private-field-value'] },
+    });
+  }
+
   @Get('unsafe')
   unsafe(): never {
     throw new Error('password=secret provider-token=private');
@@ -219,11 +227,13 @@ describe('HTTP foundation pipeline', () => {
       path: '/foundation/provider-status',
     });
     expect(result.text).not.toContain('secret');
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('ACCESS_TOKEN_EXPIRED');
   });
 
   it('normalizes canonical conflicts and strips non-contract detail fields', async () => {
     const result = await request(app.getHttpServer())
       .get('/foundation/error?token=secret')
+      .set('X-Correlation-ID', 'canonical-conflict')
       .expect(409);
     expect(result.body).toMatchObject({
       success: false,
@@ -233,6 +243,33 @@ describe('HTTP foundation pipeline', () => {
     });
     expect(result.body).not.toHaveProperty('details.password');
     expect(result.text).not.toContain('secret');
+    expect(logger.warn).toHaveBeenCalledWith(
+      'HTTP request rejected',
+      expect.objectContaining({
+        correlationId: 'canonical-conflict',
+        method: 'GET',
+        path: '/foundation/error',
+        statusCode: 409,
+        errorCode: ERROR_CODES.CONFLICT,
+        reason: 'STALE_VERSION',
+      }),
+    );
+
+    const unsafe = await request(app.getHttpServer())
+      .get('/foundation/unsafe-details?token=secret')
+      .set('X-Correlation-ID', 'unsafe-conflict')
+      .expect(409);
+    expect(unsafe.body).toHaveProperty('details', { reason: 'CONFLICT' });
+    expect(logger.warn).toHaveBeenCalledWith(
+      'HTTP request rejected',
+      expect.objectContaining({
+        correlationId: 'unsafe-conflict',
+        path: '/foundation/unsafe-details',
+        reason: 'CONFLICT',
+      }),
+    );
+    expect(JSON.stringify([unsafe.body, logger.warn.mock.calls])).not.toContain('secret');
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('private-field-value');
   });
 
   it('does not expose unknown framework/provider error payloads, path queries or logs', async () => {
