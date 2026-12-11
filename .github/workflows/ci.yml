@@ -16,11 +16,11 @@ jobs:
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      CODEX_HOME: ${{ runner.temp }}/codex
-      OMNIDINE_STORAGE_TEST_ROOT: ${{ runner.temp }}/omnidine-storage-tests
     steps:
       - uses: actions/checkout@v4
+
+      - name: Configure external test artifacts
+        run: echo "OMNIDINE_OUTPUT_DIR=$RUNNER_TEMP/omnidine-artifacts" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@v4
         with:
