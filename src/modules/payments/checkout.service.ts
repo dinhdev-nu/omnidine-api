@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { ClientSession } from 'mongoose';
-import { randomBytes } from 'node:crypto';
-import { BUSINESS_TIMEZONE } from 'src/config/business.constants';
 import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
 import { AppLoggerService } from 'src/infrastructure/logging/logger.service';
@@ -16,42 +14,22 @@ import { OrderRepository } from 'src/modules/orders/persistence/order.repository
 import type { OrderRecord } from 'src/modules/orders/persistence/order.schema';
 import { RestaurantAccessService } from 'src/modules/restaurants/access/restaurant-access.service';
 import { RestaurantRepository } from 'src/modules/restaurants/persistence/restaurant.repository';
-import type { RestaurantRecord } from 'src/modules/restaurants/persistence/restaurant.schema';
 import { TableRepository } from 'src/modules/tables/persistence/table.repository';
 import { toTableResponse } from 'src/modules/tables/table-response.mapper';
 import type { TableResponse } from 'src/modules/tables/table-response.mapper';
 import { UserRepository } from 'src/modules/users/persistence/user.repository';
-import { fingerprintPayment } from './domain/payment-fingerprint';
-import { buildReceiptSnapshot } from './domain/receipt-snapshot';
+import { buildCheckoutPayment, checkoutFingerprint, paymentNumber } from './checkout-payment';
 import type { CheckoutDto } from './dto/checkout.dto';
 import { toPaymentResponse } from './payment-response.mapper';
 import type { PaymentResponse } from './payment-response.mapper';
 import { PaymentRepository } from './persistence/payment.repository';
 import type { PaymentRecord } from './persistence/payment.schema';
 
-type PaymentDetails = Omit<PaymentRecord, 'receipt_snapshot'>;
-
 export interface CheckoutResponse {
   payment: PaymentResponse;
   order: OrderResponse;
   table: TableResponse | null;
   idempotent: boolean;
-}
-
-const paymentDate = new Intl.DateTimeFormat('en', {
-  timeZone: BUSINESS_TIMEZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
-function paymentNumber(now: Date): string {
-  const parts = paymentDate.formatToParts(now);
-  const year = parts.find((part) => part.type === 'year')?.value;
-  const month = parts.find((part) => part.type === 'month')?.value;
-  const day = parts.find((part) => part.type === 'day')?.value;
-  if (!year || !month || !day) throw new Error('The business date is unavailable.');
-  return `PAY-${year}${month}${day}-${randomBytes(5).toString('hex').toUpperCase()}`;
 }
 
 function conflict(reason: string, currentVersion?: number): ApiException {
@@ -120,24 +98,7 @@ export class CheckoutService {
     dto: CheckoutDto,
   ): Promise<CheckoutResponse> {
     const key = dto.idempotency_key.toLowerCase();
-    const scope = {
-      actorId: actor.userId,
-      restaurantId: restaurantId.toHexString(),
-      orderId: orderId.toHexString(),
-      expectedVersion: dto.expected_version,
-      expectedTotal: dto.expected_total,
-      notes: dto.notes,
-    };
-    const fingerprint = fingerprintPayment(
-      dto.method === 'cash'
-        ? { ...scope, method: dto.method, cashTendered: dto.cash_tendered }
-        : {
-            ...scope,
-            method: dto.method,
-            referenceNumber: dto.reference_number,
-            confirmedReceived: dto.confirmed_received,
-          },
-    );
+    const fingerprint = checkoutFingerprint(actor.userId, restaurantId, orderId, dto);
     const replay = async (session?: ClientSession) => {
       // A committed key never bypasses current tenant access, including archived Owner history.
       const { context: access, restaurant } = await this.access.resolveWithRestaurant(
@@ -195,31 +156,17 @@ export class CheckoutService {
           if (order.order_type === 'dine_in' && (!order.table_id || !order.table_snapshot))
             throw conflict('TABLE_ORDER_MISMATCH');
 
-          const cashTendered = dto.method === 'cash' ? dto.cash_tendered : null;
-          const details: PaymentDetails = {
-            _id: paymentId,
-            restaurant_id: restaurantId,
-            order_id: orderId,
-            payment_number: number,
-            amount: order.total_amount,
-            method: dto.method,
-            status: 'completed',
-            cash_tendered: cashTendered,
-            change_amount: cashTendered === null ? 0 : cashTendered - order.total_amount,
-            reference_number: dto.method === 'banking_transfer' ? dto.reference_number : null,
-            idempotency_key: key,
-            request_fingerprint: fingerprint,
-            processed_by_user_id: user._id,
-            processed_at: now,
-            notes: dto.notes ?? null,
-            created_at: now,
-            updated_at: now,
-          };
           const payment = await this.payments.create(
-            {
-              ...details,
-              receipt_snapshot: this.receiptForPayment(details, order, restaurant, user.full_name),
-            },
+            buildCheckoutPayment({
+              id: paymentId,
+              number,
+              now,
+              order,
+              restaurant,
+              cashier: user,
+              dto,
+              fingerprint,
+            }),
             session,
           );
           const completed = await this.orders.completeIfVersionMatches(
@@ -281,56 +228,6 @@ export class CheckoutService {
       }
     }
     throw unavailable('DEPENDENCY_UNAVAILABLE');
-  }
-
-  private receiptForPayment(
-    payment: PaymentDetails,
-    order: OrderRecord,
-    restaurant: RestaurantRecord,
-    cashierName: string,
-  ): PaymentRecord['receipt_snapshot'] {
-    return buildReceiptSnapshot({
-      paymentId: payment._id,
-      paymentNumber: payment.payment_number,
-      order: {
-        id: payment.order_id,
-        orderNumber: order.order_number,
-        orderType: order.order_type,
-        table: order.table_snapshot,
-        items: order.items.map((item) => ({
-          id: item._id,
-          itemName: item.item_name,
-          unitPrice: item.unit_price,
-          quantity: item.quantity,
-          totalPrice: item.total_price,
-          notes: item.notes,
-          status: item.status,
-        })),
-        subtotal: order.subtotal,
-        discountType: order.discount_type,
-        discountValue: order.discount_value,
-        discountAmount: order.discount_amount,
-        taxRate: order.tax_rate,
-        serviceChargeRate: order.service_charge_rate,
-        taxAmount: order.tax_amount,
-        serviceChargeAmount: order.service_charge_amount,
-        totalAmount: order.total_amount,
-      },
-      restaurant: {
-        id: restaurant._id,
-        name: restaurant.name,
-        address: restaurant.address,
-        city: restaurant.city,
-        phone: restaurant.phone,
-      },
-      processedBy: { userId: payment.processed_by_user_id, fullName: cashierName },
-      method: payment.method,
-      amount: payment.amount,
-      cashTendered: payment.cash_tendered,
-      changeAmount: payment.change_amount,
-      referenceNumber: payment.reference_number,
-      processedAt: payment.processed_at,
-    });
   }
 
   private async fromExisting(

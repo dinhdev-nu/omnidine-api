@@ -43,7 +43,7 @@ Compose chỉ bind loopback, dùng project `omnidine-local` và volume riêng. I
 
 ## Dữ liệu mẫu (tùy chọn)
 
-Có thể bỏ qua seed để đăng ký Owner mới và lấy OTP từ Mailpit. Để tạo bộ mẫu, chạy sau `env:init` khi API của profile đã dừng. Nhập hai mật khẩu local khác nhau, mỗi mật khẩu 8–64 ký tự và tối đa 72 byte UTF-8. Đoạn PowerShell này không ghi mật khẩu vào lịch sử lệnh hay file cấu hình.
+Có thể bỏ qua seed để đăng ký Owner mới và lấy OTP từ Mailpit. Để tạo bộ mẫu, chạy `pnpm env:seed` một lần sau `env:init` khi API demo đã dừng. Lệnh cần hai mật khẩu local khác nhau, mỗi mật khẩu 8–64 ký tự và tối đa 72 byte UTF-8. Nếu đã đặt `OMNIDINE_ADMIN_PASSWORD` và `OMNIDINE_SEED_PASSWORD` trong `.env`, chỉ cần chạy lệnh seed. Có thể nhập tạm bằng PowerShell như dưới đây. Biến của shell được ưu tiên.
 
 ```powershell
 try {
@@ -55,15 +55,23 @@ try {
 }
 ```
 
-| Tài khoản | Dữ liệu và quyền |
-| --- | --- |
-| `admin@omnidine.test` | Admin nền tảng, dùng mật khẩu riêng |
-| `owner-a@omnidine.test` | Sở hữu `demo-a1` và `demo-a2` |
-| `owner-b@omnidine.test` | Sở hữu `demo-b1` |
-| `staff@omnidine.test` | Đã nhận lời ở A1, đang chờ trả lời ở B1 |
-| `pending@omnidine.test`, `locked@omnidine.test` | Chưa xác minh và bị khóa, lần lượt |
+| Email mặc định | Quyền và trạng thái | Biến thay email trong `.env` |
+| --- | --- | --- |
+| `admin@omnidine.test` | Admin nền tảng, dùng mật khẩu riêng | — |
+| `owner-a@omnidine.test` | Sở hữu A1 và A2 | `OMNIDINE_SEED_OWNER_A_EMAIL` |
+| `owner-b@omnidine.test` | Sở hữu B1 | `OMNIDINE_SEED_OWNER_B_EMAIL` |
+| `staff@omnidine.test` | Làm việc tại A1, có lời mời đang chờ từ B1 | `OMNIDINE_SEED_STAFF_A_EMAIL` |
+| `staff-b@omnidine.test` | Làm việc tại B1, đã từ chối lời mời từ A1 | `OMNIDINE_SEED_STAFF_B_EMAIL` |
+| `staff-extra@omnidine.test` | Làm việc tại A1, đã ngừng làm ở B1 | — |
+| `pending@omnidine.test`, `locked@omnidine.test` | Chưa xác minh và bị khóa, lần lượt | — |
 
-Mỗi nhà hàng có menu và bàn QR riêng. A1 có món X giá 50.000đ, Y giá 30.000đ, hai bàn T1/T2 rảnh và hai đơn mang đi đã xác nhận, chưa thu tiền. Có thể dùng POS để xử lý món đến `served`, checkout rồi mở báo cáo ngày theo giờ Việt Nam.
+Muốn dùng email riêng, đặt các biến tương ứng trước khi seed. Email phải khác nhau sau khi bỏ khoảng trắng hai đầu và chuyển thành chữ thường. Lệnh seed không gửi thư. Giữ `EMAIL_TRANSPORT=inbox` để OTP khi dùng API chỉ đến Mailpit. `pnpm env:seed --test` dùng DB test và email mẫu mặc định. Không đưa thông tin cá nhân hoặc mật khẩu vào Git.
+
+Bộ mẫu gồm 8 tài khoản, 3 nhà hàng, 6 bản ghi nhân viên, 12 danh mục, 48 món, 26 bàn có QR, 78 đơn và 67 thanh toán kèm biên nhận.
+
+- **A1** có doanh thu 30 ngày tính đến ngày seed theo giờ Việt Nam, gồm tiền mặt, chuyển khoản, giảm giá theo số tiền và phần trăm. T1/T2 rảnh, T3 chờ xác nhận đơn QR, T4–T6 có món đang chế biến, sẵn sàng và đã phục vụ. Hai đơn mang đi món X và Y chưa thanh toán. Thuế và phí bằng 0.
+- **A2** có thực đơn nhỏ và chưa có đơn để kiểm tra màn hình trống.
+- **B1** có thực đơn, nhân viên và lịch sử riêng, thuế 8% và phí phục vụ 5%.
 
 Seed ghi trong một transaction và dừng khi trùng dữ liệu. Nếu chỉ cần Admin, dùng `pnpm env:admin` với biến `OMNIDINE_ADMIN_PASSWORD`. Seed có thể dùng lại Admin này khi trạng thái, quyền và mật khẩu khớp. Cả hai lệnh đều không nâng quyền hay đổi mật khẩu tài khoản đã có.
 

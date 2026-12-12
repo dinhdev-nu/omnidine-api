@@ -12,7 +12,7 @@ import {
   parseLocalArguments,
   reportCommandFailure,
 } from './local-environment';
-import type { LocalProfile } from './local-environment';
+import type { LocalEnvironment } from './local-environment';
 
 class SeedCredential {
   @Password()
@@ -32,14 +32,14 @@ export function seedPassword(
 }
 
 export async function localUser(
-  alias: string,
+  email: string,
   fullName: string,
   password: string,
   now: Date,
 ): Promise<User> {
   return {
     _id: new Types.ObjectId(),
-    email: `${alias}@omnidine.test`,
+    email,
     password_hash: await hash(password, AUTH_POLICY.bcryptCost),
     full_name: fullName,
     phone: null,
@@ -72,11 +72,10 @@ async function requireUniqueKey(db: mongo.Db, collection: string, field: string)
 }
 
 export async function bootstrapAdmin(
-  profile: LocalProfile,
+  environment: LocalEnvironment,
   password: string,
   seed?: (db: mongo.Db, session: mongo.ClientSession, adminId: Types.ObjectId) => Promise<void>,
 ): Promise<void> {
-  const environment = loadLocalEnvironment(profile);
   const client = createMongoClient(environment);
   try {
     await client.connect();
@@ -88,7 +87,7 @@ export async function bootstrapAdmin(
       await requireUniqueKey(db, 'tables', 'qr_code');
     }
     const users = db.collection<User>('users');
-    const admin = await localUser('admin', 'Demo Admin', password, new Date());
+    const admin = await localUser('admin@omnidine.test', 'Demo Admin', password, new Date());
     admin.system_role = 'admin';
     await client.withSession((session) =>
       session.withTransaction(
@@ -124,7 +123,12 @@ export async function bootstrapAdmin(
 
 async function main(): Promise<void> {
   const { profile } = parseLocalArguments(process.argv.slice(2));
-  await bootstrapAdmin(profile, seedPassword('OMNIDINE_ADMIN_PASSWORD'));
+  const environment = loadLocalEnvironment(profile);
+  const password = seedPassword('OMNIDINE_ADMIN_PASSWORD', {
+    ...environment.values,
+    ...process.env,
+  });
+  await bootstrapAdmin(environment, password);
   console.log(`${profile}: local Admin is ready.`);
 }
 
