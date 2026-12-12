@@ -2,8 +2,11 @@ import { APP_CURRENCY } from 'src/config/business.constants';
 import type { ReceiptSnapshot } from './domain/receipt-snapshot';
 import type { PaymentMethod, PaymentStatus } from './payment.constants';
 import type { PaymentRecord } from './persistence/payment.schema';
+import type { ReceiptRecord } from './persistence/receipt.schema';
 
-export type ReceiptResponse = Omit<ReceiptSnapshot, 'processed_at'> & { processed_at: string };
+export type ReceiptResponse = Omit<ReceiptSnapshot<string>, 'processed_at'> & {
+  processed_at: string;
+};
 
 export interface PaymentResponse {
   id: string;
@@ -26,15 +29,15 @@ export interface PaymentResponse {
   updated_at: string;
 }
 
-export function toReceiptResponse(receipt: ReceiptSnapshot): ReceiptResponse {
+export function toReceiptResponse(receipt: ReceiptRecord): ReceiptResponse {
   return {
-    payment_id: receipt.payment_id,
+    payment_id: receipt.payment_id.toHexString(),
     payment_number: receipt.payment_number,
-    order_id: receipt.order_id,
+    order_id: receipt.order_id.toHexString(),
     order_number: receipt.order_number,
     order_type: receipt.order_type,
     restaurant: {
-      id: receipt.restaurant.id,
+      id: receipt.restaurant.id.toHexString(),
       name: receipt.restaurant.name,
       address: receipt.restaurant.address,
       city: receipt.restaurant.city,
@@ -44,7 +47,7 @@ export function toReceiptResponse(receipt: ReceiptSnapshot): ReceiptResponse {
       ? { table_number: receipt.table.table_number, name: receipt.table.name }
       : null,
     items: receipt.items.map((item) => ({
-      order_item_id: item.order_item_id,
+      order_item_id: item.order_item_id.toHexString(),
       item_name: item.item_name,
       unit_price: item.unit_price,
       quantity: item.quantity,
@@ -67,7 +70,7 @@ export function toReceiptResponse(receipt: ReceiptSnapshot): ReceiptResponse {
     change_amount: receipt.change_amount,
     reference_number: receipt.reference_number,
     processed_by: {
-      user_id: receipt.processed_by.user_id,
+      user_id: receipt.processed_by.user_id.toHexString(),
       full_name: receipt.processed_by.full_name,
     },
     processed_at: receipt.processed_at.toISOString(),

@@ -74,12 +74,27 @@ describe('First sales through the full application and delivered verification em
       total_amount: total,
     });
     const payments = await state.db.collection('payments').find({ order_id: orderId }).toArray();
+    const receipt = record(payment.receipt);
     expect(payments).toMatchObject([
       {
         _id: paymentId,
         amount: total,
         status: 'completed',
-        receipt_snapshot: { ...record(payment.receipt), processed_at: paidAt },
+        receipt_snapshot: {
+          ...receipt,
+          payment_id: paymentId,
+          order_id: orderId,
+          restaurant: { ...record(receipt.restaurant), id: new Types.ObjectId(restaurantId) },
+          items: orderItems(receipt).map((item) => ({
+            ...item,
+            order_item_id: new Types.ObjectId(string(item.order_item_id)),
+          })),
+          processed_by: {
+            ...record(receipt.processed_by),
+            user_id: new Types.ObjectId(string(payment.processed_by_user_id)),
+          },
+          processed_at: paidAt,
+        },
       },
     ]);
     const report = await state.request(`${path}/reports/daily?date=${date}`, undefined, {

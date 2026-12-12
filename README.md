@@ -94,9 +94,9 @@ pnpm env:indexes --profile test --env-file "$localEnvDir/test.env"
 
 Reset xóa toàn bộ dữ liệu của profile được chọn. Với demo, phải chọn đúng `--profile demo`, file `demo.env` và `--confirm omnidine_demo`. Tạo lại index trước khi seed lại. Dùng `pnpm env:stop` để dừng các container và giữ volume.
 
-### Index và dữ liệu cũ
+### Khởi tạo index
 
-`env:indexes` xác thực DB và replica set của profile, tạo index cho chín collection và gỡ index unique `employee_code` của Staff cũ khi định nghĩa khớp. Với Tables, script thay index QR sparse và index số bàn partial cũ bằng unique index theo schema mới, sau khi kiểm tra định nghĩa và dữ liệu. Nếu dữ liệu không phù hợp, script dừng migration. Với Payments, script giữ hai unique index số thanh toán/idempotency còn đúng, tạo unique theo Order completed và index lịch sử theo `processed_at`, rồi gỡ đúng năm index tra cứu cũ khi định nghĩa khớp. Script không xóa dữ liệu. Chạy sau `env:init` và trước khi khởi động API trên DB đã từng chạy BE cũ.
+`env:indexes` kiểm tra DB và replica set của profile rồi tạo index theo schema của chín collection. Có thể chạy lại lệnh này trên DB đã đúng cấu trúc. Lệnh giữ nguyên dữ liệu, collection và index ngoài schema. Nếu đang dùng volume của BE cũ, hãy dùng môi trường mới hoặc reset đúng profile demo/test khi có thể bỏ toàn bộ dữ liệu trong đó.
 
 Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật. Upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
 
@@ -162,7 +162,7 @@ Tiền tính bằng helper Orders duy nhất từ snapshot. Dòng thêm mới l�
 
 Owner và Staff đã chấp nhận lời mời thu tiền qua `POST /restaurants/{restaurantId}/orders/{orderId}/payments`. Order phải confirmed/unpaid, tổng dương và mọi món chưa hủy đã served. Gửi `idempotency_key` UUID v4, `expected_version`, `expected_total` và đúng nhánh: cash dùng `cash_tendered`; banking_transfer dùng `reference_number` và `confirmed_received=true`. Chuyển khoản là xác nhận thủ công. Server kiểm lại tiền từ snapshot Order và tính tiền thừa.
 
-Insert Payment completed cùng receipt, chuyển Order sang completed/paid và trả đúng bàn dine-in chạy trong một transaction. Takeaway không thao tác bàn. Unique index chặn thu trùng Order. Receipt lưu bất biến thông tin nhà hàng/người thu tại thời điểm checkout, snapshot bàn/món của Order và toàn bộ số tiền; không dựng lại từ hồ sơ/menu hiện tại. Hai API `GET /restaurants/{restaurantId}/payments` và `GET /restaurants/{restaurantId}/payments/{paymentId}` trả Payment kèm receipt. Lịch sử lọc ngày theo `processed_at` tại Asia/Ho_Chi_Minh.
+Insert Payment completed cùng receipt, chuyển Order sang completed/paid và trả đúng bàn dine-in chạy trong một transaction. Takeaway không thao tác bàn. Unique index chặn thu trùng Order. Receipt lưu bất biến thông tin nhà hàng/người thu tại thời điểm checkout, snapshot bàn/món của Order và toàn bộ số tiền. MongoDB lưu các ID trong receipt bằng `ObjectId`. Mapper chuyển các ID thành chuỗi khi trả HTTP. Hai API `GET /restaurants/{restaurantId}/payments` và `GET /restaurants/{restaurantId}/payments/{paymentId}` trả Payment kèm receipt. Lịch sử lọc ngày theo `processed_at` tại Asia/Ho_Chi_Minh.
 
 Checkout mới trả 201; retry cùng key/actor/payload trả 200 với `idempotent=true`. Giữ key khi mất response hoặc gặp `503 RESULT_UNKNOWN` để đối soát. Replay kiểm quyền hiện tại và luôn trả `table=null`, tránh tác động lượt bàn mới. Owner vẫn đọc/replay lịch sử nhà hàng đã archive; Staff không còn quyền tại nhà hàng archived. Đóng nhận đơn, ẩn nhà hàng hoặc suspend không cản thu Order đã phục vụ. Integration kiểm tiền, quyền, strict DTO, snapshot, rollback, các tranh chấp key/Order, callback retry và phục hồi sau commit.
 

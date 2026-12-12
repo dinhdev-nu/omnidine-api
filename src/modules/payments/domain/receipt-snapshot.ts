@@ -6,16 +6,17 @@ import type {
 } from 'src/modules/orders/order.constants';
 import type { PaymentMethod } from '../payment.constants';
 
-export interface ReceiptSnapshot {
-  payment_id: string;
+// The domain copies identifiers unchanged. Only the HTTP mapper serializes them.
+export interface ReceiptSnapshot<Id> {
+  payment_id: Id;
   payment_number: string;
-  order_id: string;
+  order_id: Id;
   order_number: string;
   order_type: OrderType;
-  restaurant: { id: string; name: string; address: string; city: string; phone: string | null };
+  restaurant: { id: Id; name: string; address: string; city: string; phone: string | null };
   table: { table_number: string; name: string | null } | null;
   items: {
-    order_item_id: string;
+    order_item_id: Id;
     item_name: string;
     unit_price: number;
     quantity: number;
@@ -37,20 +38,20 @@ export interface ReceiptSnapshot {
   cash_tendered: number | null;
   change_amount: number;
   reference_number: string | null;
-  processed_by: { user_id: string; full_name: string };
+  processed_by: { user_id: Id; full_name: string };
   processed_at: Date;
 }
 
-export interface ReceiptSnapshotInput {
-  paymentId: string;
+export interface ReceiptSnapshotInput<Id> {
+  paymentId: Id;
   paymentNumber: string;
   order: {
-    id: string;
+    id: Id;
     orderNumber: string;
     orderType: OrderType;
-    table: ReceiptSnapshot['table'];
+    table: ReceiptSnapshot<Id>['table'];
     items: readonly {
-      id: string;
+      id: Id;
       itemName: string;
       unitPrice: number;
       quantity: number;
@@ -68,8 +69,8 @@ export interface ReceiptSnapshotInput {
     serviceChargeAmount: number;
     totalAmount: number;
   };
-  restaurant: ReceiptSnapshot['restaurant'];
-  processedBy: { userId: string; fullName: string };
+  restaurant: ReceiptSnapshot<Id>['restaurant'];
+  processedBy: { userId: Id; fullName: string };
   method: PaymentMethod;
   amount: number;
   cashTendered: number | null;
@@ -78,18 +79,18 @@ export interface ReceiptSnapshotInput {
   processedAt: Date;
 }
 
-export function buildReceiptSnapshot(input: ReceiptSnapshotInput): ReceiptSnapshot {
+export function buildReceiptSnapshot<Id>(input: ReceiptSnapshotInput<Id>): ReceiptSnapshot<Id> {
   const chargeableItems = input.order.items.filter((item) => item.status !== 'cancelled');
   if (chargeableItems.length === 0 || chargeableItems.some((item) => item.status !== 'served'))
     throw new Error('A receipt requires served chargeable items.');
   return {
-    payment_id: input.paymentId.toLowerCase(),
+    payment_id: input.paymentId,
     payment_number: input.paymentNumber,
-    order_id: input.order.id.toLowerCase(),
+    order_id: input.order.id,
     order_number: input.order.orderNumber,
     order_type: input.order.orderType,
     restaurant: {
-      id: input.restaurant.id.toLowerCase(),
+      id: input.restaurant.id,
       name: input.restaurant.name,
       address: input.restaurant.address,
       city: input.restaurant.city,
@@ -99,7 +100,7 @@ export function buildReceiptSnapshot(input: ReceiptSnapshotInput): ReceiptSnapsh
       ? { table_number: input.order.table.table_number, name: input.order.table.name }
       : null,
     items: chargeableItems.map((item) => ({
-      order_item_id: item.id.toLowerCase(),
+      order_item_id: item.id,
       item_name: item.itemName,
       unit_price: item.unitPrice,
       quantity: item.quantity,
@@ -122,7 +123,7 @@ export function buildReceiptSnapshot(input: ReceiptSnapshotInput): ReceiptSnapsh
     change_amount: input.changeAmount,
     reference_number: input.referenceNumber,
     processed_by: {
-      user_id: input.processedBy.userId.toLowerCase(),
+      user_id: input.processedBy.userId,
       full_name: input.processedBy.fullName,
     },
     processed_at: new Date(input.processedAt.getTime()),

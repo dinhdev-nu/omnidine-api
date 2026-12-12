@@ -858,9 +858,11 @@ describe('Users and Auth through real HTTP, Mongo transactions, Redis and inbox'
     const user = await state.fixture();
     const signedIn = await login(user.email);
     const claims = state.app.get(AuthTokenService).verify(token(signedIn), 'access');
+    const sessionId = new Types.ObjectId(claims.sid);
     const session = await state.app
       .get(UserSessionRepository)
-      .findById(new Types.ObjectId(claims.sid));
+      .findActiveById(sessionId, user._id, new Date());
+    expect(session).toMatchObject({ _id: sessionId, user_id: user._id });
     expect(session).not.toHaveProperty('token_hash');
   });
 
