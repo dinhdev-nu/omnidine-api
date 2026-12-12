@@ -15,7 +15,7 @@ import {
   parseLocalArguments,
   reportCommandFailure,
 } from './local-environment';
-import type { LocalCommandOptions } from './local-environment';
+import type { LocalEnvironment } from './local-environment';
 
 const INDEXES = [
   { collection: 'users', schema: UserSchema },
@@ -29,8 +29,7 @@ const INDEXES = [
   { collection: 'payments', schema: PaymentSchema },
 ];
 
-export async function ensureIndexes(options: LocalCommandOptions): Promise<void> {
-  const environment = await loadLocalEnvironment(options);
+export async function ensureIndexes(environment: LocalEnvironment): Promise<void> {
   const client = createMongoClient(environment);
   try {
     await client.connect();
@@ -57,5 +56,9 @@ export async function ensureIndexes(options: LocalCommandOptions): Promise<void>
   }
 }
 
-if (require.main === module)
-  void ensureIndexes(parseLocalArguments(process.argv.slice(2))).catch(reportCommandFailure);
+async function main(): Promise<void> {
+  const { profile } = parseLocalArguments(process.argv.slice(2));
+  await ensureIndexes(loadLocalEnvironment(profile));
+}
+
+if (require.main === module) void main().catch(reportCommandFailure);

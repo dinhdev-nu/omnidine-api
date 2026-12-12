@@ -4,10 +4,10 @@ import {
   createMongoClient,
   createRedisClient,
   loadLocalEnvironment,
-  LocalEnvironment,
   parseLocalArguments,
   reportCommandFailure,
 } from './local-environment';
+import type { LocalEnvironment } from './local-environment';
 
 export function assertResetConfirmation(
   environment: LocalEnvironment,
@@ -42,9 +42,9 @@ export async function resetLocalEnvironment(
 }
 
 async function main(): Promise<void> {
-  const options = parseLocalArguments(process.argv.slice(2), true);
-  const environment = await loadLocalEnvironment(options);
-  await resetLocalEnvironment(environment, options.confirm);
+  const { profile, confirm } = parseLocalArguments(process.argv.slice(2), true);
+  const environment = loadLocalEnvironment(profile);
+  await resetLocalEnvironment(environment, confirm);
   console.log(
     `${environment.profile}: reset ${environment.target.database} and its dedicated Redis DB 0.`,
   );

@@ -30,8 +30,6 @@ describe('application signal lifecycle', () => {
   it.each(['healthy', 'unavailable'])(
     'closes within its deadline with dependencies %s',
     async (mode) => {
-      if (process.env.OMNIDINE_PROFILE !== 'test' || !process.env.OMNIDINE_ENV_FILE)
-        throw new Error('An explicit isolated test environment is required.');
       const child = spawn(
         process.execPath,
         [

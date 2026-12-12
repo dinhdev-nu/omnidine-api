@@ -14,7 +14,7 @@ import throttlingConfig from './throttling.config';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: process.env.OMNIDINE_ENV_FILE ?? '.env',
+      envFilePath: process.env.NODE_ENV === 'test' ? '.env.test' : '.env',
       validate,
       load: [
         appConfig,

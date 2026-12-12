@@ -6,19 +6,18 @@ import {
   assertRedisInstance,
   createMongoClient,
   createRedisClient,
-  loadLocalEnvironment,
-  LocalEnvironment,
 } from '../../scripts/local-environment';
+import { testEnvironment } from '../helpers/test-environment';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-async function findMessageId(environment: LocalEnvironment, subject: string): Promise<string> {
+async function findMessageId(subject: string): Promise<string> {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     const response = await fetch(
-      `${environment.inboxUrl}/api/v1/search?query=${encodeURIComponent(`subject:${subject}`)}`,
+      `${testEnvironment.inboxUrl}/api/v1/search?query=${encodeURIComponent(`subject:${subject}`)}`,
       { signal: AbortSignal.timeout(3000) },
     );
     if (!response.ok) throw new Error(`Mailpit search returned HTTP ${response.status}.`);
@@ -37,27 +36,22 @@ async function findMessageId(environment: LocalEnvironment, subject: string): Pr
 }
 
 describe('B1 dedicated test dependencies', () => {
-  let environment: LocalEnvironment;
-
-  beforeAll(async () => {
-    if (process.env.OMNIDINE_PROFILE !== 'test' || !process.env.OMNIDINE_ENV_FILE) {
-      throw new Error(
-        'Run this integration suite with the explicit test profile and OMNIDINE_ENV_FILE.',
-      );
-    }
-    environment = await loadLocalEnvironment({
-      profile: 'test',
-      envFile: process.env.OMNIDINE_ENV_FILE,
-    });
+  it('uses the validated test targets before application bootstrap', () => {
+    expect(process.env.NODE_ENV).toBe('test');
+    expect(process.env.MONGO_URI === testEnvironment.mongoUri).toBe(true);
+    expect(process.env.REDIS_PORT).toBe(String(testEnvironment.redis.port));
+    expect(process.env.EMAIL_TRANSPORT).toBe('inbox');
+    expect(process.env.SMTP_PORT).toBe(String(testEnvironment.smtp.port));
+    expect(process.env.UPLOAD_ENABLED).toBe('false');
   });
 
   it('commits and rolls back real Mongo transactions on the test replica set', async () => {
-    const client = createMongoClient(environment);
+    const client = createMongoClient(testEnvironment);
     const collectionName = `_b1_environment_${randomUUID().replaceAll('-', '')}`;
     try {
       await client.connect();
-      await assertMongoPrimary(client, environment);
-      const database = client.db(environment.target.database);
+      await assertMongoPrimary(client, testEnvironment);
+      const database = client.db(testEnvironment.target.database);
       const collection = await database.createCollection<{ marker: string }>(collectionName);
       const session = client.startSession();
       try {
@@ -84,12 +78,12 @@ describe('B1 dedicated test dependencies', () => {
   }, 20000);
 
   it('expires a real Redis key on the dedicated test instance', async () => {
-    const redis = createRedisClient(environment);
+    const redis = createRedisClient(testEnvironment);
     const key = `omnidine:test:b1:${randomUUID()}`;
     redis.on('error', () => undefined);
     try {
       await redis.connect();
-      await assertRedisInstance(redis, environment);
+      await assertRedisInstance(redis, testEnvironment);
       await redis.set(key, 'b1-smoke', 'PX', 1000);
       expect(await redis.get(key)).toBe('b1-smoke');
       expect(await redis.pttl(key)).toBeGreaterThan(0);
@@ -105,7 +99,7 @@ describe('B1 dedicated test dependencies', () => {
   it('delivers SMTP to the selected test inbox without using an external provider', async () => {
     const subject = `OmniDine-B1-${randomUUID()}`;
     const transport = createTransport({
-      ...environment.smtp,
+      ...testEnvironment.smtp,
       secure: false,
       ignoreTLS: true,
       connectionTimeout: 5000,
@@ -121,13 +115,13 @@ describe('B1 dedicated test dependencies', () => {
         subject,
         text: 'Local B1 SMTP delivery check.',
       });
-      messageId = await findMessageId(environment, subject);
+      messageId = await findMessageId(subject);
       expect(messageId.length).toBeGreaterThan(0);
     } finally {
       transport.close();
       if (messageId) {
         try {
-          const response = await fetch(`${environment.inboxUrl}/api/v1/messages`, {
+          const response = await fetch(`${testEnvironment.inboxUrl}/api/v1/messages`, {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ IDs: [messageId] }),

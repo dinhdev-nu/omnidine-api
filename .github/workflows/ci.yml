@@ -16,11 +16,10 @@ jobs:
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: omnidine-ci
     steps:
       - uses: actions/checkout@v4
-
-      - name: Configure external test artifacts
-        run: echo "OMNIDINE_OUTPUT_DIR=$RUNNER_TEMP/omnidine-artifacts" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@v4
         with:
@@ -54,34 +53,28 @@ jobs:
       - name: Check OpenAPI project invariants
         run: pnpm validate:openapi
 
-      - name: Start isolated test dependencies
-        run: docker compose --project-name omnidine-ci --profile test up -d --wait --wait-timeout 120
+      - name: Generate local environment files
+        run: pnpm env:setup
 
-      - name: Generate private test environment outside checkout
-        run: pnpm env:setup --output-dir "$RUNNER_TEMP/omnidine"
-
-      - name: Initialize test replica set
-        run: pnpm env:init --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
-
-      - name: Prepare feature indexes
-        run: pnpm env:indexes --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+      - name: Start test dependencies and initialize replica set and indexes
+        run: pnpm env:test:up
 
       - name: Check test dependencies and inbox
-        run: pnpm env:check --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+        run: pnpm env:check --test
 
       - name: Run integration tests
-        run: pnpm test:integration --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+        run: pnpm test:integration
 
       - name: Run HTTP journeys, probes and shutdown tests
-        run: pnpm test:e2e --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+        run: pnpm test:e2e
 
       - name: Verify seed and reset on the isolated test profile
         run: |
           export OMNIDINE_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           export OMNIDINE_SEED_PASSWORD="$(openssl rand -hex 24)"
-          pnpm env:seed --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
-          pnpm env:reset --profile test --env-file "$RUNNER_TEMP/omnidine/test.env" --confirm omnidine_test
+          pnpm env:seed --test
+          pnpm env:reset --test --confirm omnidine_test
 
       - name: Stop isolated test dependencies
         if: always()
-        run: docker compose --project-name omnidine-ci --profile test down --volumes --remove-orphans
+        run: docker compose --profile test down --volumes --remove-orphans

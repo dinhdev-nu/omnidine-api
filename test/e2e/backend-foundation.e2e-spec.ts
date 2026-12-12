@@ -8,11 +8,13 @@ import { request, Server } from 'node:http';
 import { setTimeout } from 'node:timers/promises';
 import { Types } from 'mongoose';
 import type { Connection } from 'mongoose';
-import { loadLocalEnvironment } from '../../scripts/local-environment';
-import type { LocalEnvironment } from '../../scripts/local-environment';
-import type { RedisService } from 'src/infrastructure/redis/redis.service';
-import type { AuthNotificationProducer } from 'src/modules/auth/notifications/auth-notification.producer';
+import { RedisService } from 'src/infrastructure/redis/redis.service';
+import { createApplication } from 'src/main';
+import { AUTH_NOTIFICATION_QUEUE } from 'src/modules/auth/notifications/auth-notification-job.types';
 import type { AuthNotificationJobData } from 'src/modules/auth/notifications/auth-notification-job.types';
+import { AuthNotificationProcessor } from 'src/modules/auth/notifications/auth-notification.processor';
+import { AuthNotificationProducer } from 'src/modules/auth/notifications/auth-notification.producer';
+import { testEnvironment } from '../helpers/test-environment';
 
 interface HttpResult {
   readonly status: number;
@@ -22,7 +24,6 @@ interface HttpResult {
 }
 
 interface TestState {
-  readonly environment: LocalEnvironment;
   readonly baseUrl: string;
   readonly server: { readonly listening: boolean };
   readonly mongo: Connection;
@@ -56,7 +57,7 @@ describe('backend foundation through the real application', () => {
   }
 
   function allowedOrigin(): string {
-    const origin = current().environment.values.CORS_ORIGIN?.split(',')[0]?.trim();
+    const origin = testEnvironment.values.CORS_ORIGIN?.split(',')[0]?.trim();
     if (!origin) throw new Error('The dedicated test profile must configure a CORS origin.');
     return origin;
   }
@@ -139,7 +140,7 @@ describe('backend foundation through the real application', () => {
   }
 
   async function ownMailIds(recipient: string): Promise<string[]> {
-    const inbox = current().environment.inboxUrl;
+    const inbox = testEnvironment.inboxUrl;
     const response = await fetch(
       `${inbox}/api/v1/search?query=${encodeURIComponent(`to:${recipient}`)}`,
       { signal: AbortSignal.timeout(3000) },
@@ -160,31 +161,6 @@ describe('backend foundation through the real application', () => {
   }
 
   beforeAll(async () => {
-    const envFile = process.env.OMNIDINE_ENV_FILE;
-    if (process.env.OMNIDINE_PROFILE !== 'test' || process.env.NODE_ENV !== 'test' || !envFile) {
-      throw new Error('Use test:e2e with an explicit dedicated test profile and env file.');
-    }
-    const environment = await loadLocalEnvironment({ profile: 'test', envFile });
-    if (
-      environment.values.EMAIL_TRANSPORT !== 'inbox' ||
-      environment.values.UPLOAD_ENABLED !== 'false' ||
-      process.env.MONGO_URI !== environment.mongoUri ||
-      process.env.REDIS_PORT !== String(environment.target.redisPort)
-    ) {
-      throw new Error('The process must use the exact isolated inbox/test environment.');
-    }
-    // Import only after the explicit environment boundary has succeeded: ConfigModule cannot select .env.
-    const { createApplication } = await import('src/main');
-    const { RedisService } = await import('src/infrastructure/redis/redis.service');
-    const { AuthNotificationProducer } = await import(
-      'src/modules/auth/notifications/auth-notification.producer'
-    );
-    const { AuthNotificationProcessor } = await import(
-      'src/modules/auth/notifications/auth-notification.processor'
-    );
-    const { AUTH_NOTIFICATION_QUEUE } = await import(
-      'src/modules/auth/notifications/auth-notification-job.types'
-    );
     application = await createApplication();
     await application.listen(0, '127.0.0.1');
     const server: unknown = application.getHttpServer();
@@ -198,7 +174,6 @@ describe('backend foundation through the real application', () => {
       workerClosed = true;
     });
     state = {
-      environment,
       server,
       baseUrl: `http://127.0.0.1:${address.port}`,
       mongo: application.get<Connection>(getConnectionToken()),
@@ -382,7 +357,7 @@ describe('backend foundation through the real application', () => {
   }, 10_000);
 
   it('keeps liveness available when its Mongo connection is closed and recovers after reopen', async () => {
-    const { mongo, environment } = current();
+    const { mongo } = current();
     await mongo.close(true);
     try {
       expect((await get('/health')).status).toBe(200);
@@ -392,7 +367,7 @@ describe('backend foundation through the real application', () => {
       expect(ready.status).toBe(503);
       expectProbe(ready, 'unavailable');
     } finally {
-      await mongo.openUri(environment.mongoUri, {
+      await mongo.openUri(testEnvironment.mongoUri, {
         serverSelectionTimeoutMS: 5000,
         connectTimeoutMS: 5000,
         socketTimeoutMS: 10_000,
@@ -403,7 +378,7 @@ describe('backend foundation through the real application', () => {
   }, 10_000);
 
   it('delivers one uniquely addressed queue job to the local inbox and cleans only that mail/job', async () => {
-    const { producer, queue, environment } = current();
+    const { producer, queue } = current();
     const recipient = `b2-${randomUUID()}@omnidine.test`;
     let job: Job<AuthNotificationJobData> | undefined;
     try {
@@ -434,7 +409,7 @@ describe('backend foundation through the real application', () => {
       }
       const ids = await ownMailIds(recipient);
       if (ids.length > 0) {
-        const response = await fetch(`${environment.inboxUrl}/api/v1/messages`, {
+        const response = await fetch(`${testEnvironment.inboxUrl}/api/v1/messages`, {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ IDs: ids }),

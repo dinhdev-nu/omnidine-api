@@ -1,13 +1,13 @@
-import { readFile, stat } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { mongo } from 'mongoose';
 import Redis from 'ioredis';
-import { isInsideRepository } from './environment-storage';
 
 export type LocalProfile = 'demo' | 'test';
 
 interface LocalProfileTarget {
+  readonly envFile: '.env' | '.env.test';
   readonly database: string;
   readonly replicaSet: string;
   readonly mongoPort: number;
@@ -20,6 +20,7 @@ interface LocalProfileTarget {
 
 export const LOCAL_TARGETS: Readonly<Record<LocalProfile, LocalProfileTarget>> = {
   demo: {
+    envFile: '.env',
     database: 'omnidine_demo',
     replicaSet: 'omnidine-demo',
     mongoPort: 27117,
@@ -30,6 +31,7 @@ export const LOCAL_TARGETS: Readonly<Record<LocalProfile, LocalProfileTarget>> =
     inboxPort: 18025,
   },
   test: {
+    envFile: '.env.test',
     database: 'omnidine_test',
     replicaSet: 'omnidine-test',
     mongoPort: 27118,
@@ -43,14 +45,12 @@ export const LOCAL_TARGETS: Readonly<Record<LocalProfile, LocalProfileTarget>> =
 
 export interface LocalCommandOptions {
   readonly profile: LocalProfile;
-  readonly envFile: string;
   readonly confirm?: string;
 }
 
 export interface LocalEnvironment {
   readonly profile: LocalProfile;
   readonly target: LocalProfileTarget;
-  readonly envFile: string;
   readonly values: Readonly<Record<string, string>>;
   readonly mongoUri: string;
   readonly redis: {
@@ -66,28 +66,17 @@ export function parseLocalArguments(
   argv: readonly string[],
   allowConfirm = false,
 ): LocalCommandOptions {
-  const flags = new Map<string, string>();
-  const allowed = new Set(['--profile', '--env-file', ...(allowConfirm ? ['--confirm'] : [])]);
-  for (let index = 0; index < argv.length; index += 2) {
-    const flag = argv[index];
-    const value = argv[index + 1];
-    if (!allowed.has(flag) || flags.has(flag) || !value || value.startsWith('--')) {
-      throw new Error('Use unique --profile demo|test --env-file <absolute path> flags.');
-    }
-    flags.set(flag, value);
-  }
-  const profile = flags.get('--profile');
-  const envFile = flags.get('--env-file');
-  if ((profile !== 'demo' && profile !== 'test') || !envFile) {
-    throw new Error('An explicit --profile demo|test and --env-file are required.');
-  }
-  const confirm = flags.get('--confirm');
-  return { profile, envFile, ...(confirm === undefined ? {} : { confirm }) };
+  const profile = argv[0] === '--test' ? 'test' : 'demo';
+  const args = profile === 'test' ? argv.slice(1) : argv;
+  if (args.length === 0) return { profile };
+  if (allowConfirm && args.length === 2 && args[0] === '--confirm' && args[1])
+    return { profile, confirm: args[1] };
+  throw new Error('Use --test to target .env.test. Only reset accepts --confirm <database>.');
 }
 
 function requireValue(values: Readonly<Record<string, string>>, key: string): string {
   const value = values[key];
-  if (!value) throw new Error(`${key} must be set in the explicit environment file.`);
+  if (!value) throw new Error(`${key} must be set in the local environment file.`);
   return value;
 }
 
@@ -102,22 +91,22 @@ function assertPort(value: string, expected: number, key: string): void {
 }
 
 export function validateLocalEnvironment(
-  options: LocalCommandOptions,
+  profile: LocalProfile,
   values: Readonly<Record<string, string>>,
 ): LocalEnvironment {
-  const target = LOCAL_TARGETS[options.profile];
-  if (!target) throw new Error('Only demo and test local profiles are allowed.');
-  if (!isAbsolute(options.envFile)) throw new Error('--env-file must be an absolute path.');
-  if (isInsideRepository(resolve(__dirname, '..'), options.envFile)) {
-    throw new Error('Keep local environment files outside the repository in Codex storage.');
+  const target = LOCAL_TARGETS[profile];
+  if (values.OMNIDINE_PROFILE !== profile) {
+    throw new Error(`OMNIDINE_PROFILE must be ${profile} in ${target.envFile}.`);
   }
-  if (values.OMNIDINE_PROFILE !== options.profile) {
-    throw new Error('OMNIDINE_PROFILE must match --profile.');
-  }
-  const nodeEnv = options.profile === 'test' ? 'test' : 'development';
+  const nodeEnv = profile === 'test' ? 'test' : 'development';
   if (values.NODE_ENV !== nodeEnv) {
-    throw new Error(`NODE_ENV must be ${nodeEnv} for this profile; production is forbidden.`);
+    throw new Error(`NODE_ENV must be ${nodeEnv} in ${target.envFile}.`);
   }
+  if (
+    profile === 'test' &&
+    (values.EMAIL_TRANSPORT !== 'inbox' || values.UPLOAD_ENABLED !== 'false')
+  )
+    throw new Error('Tests require EMAIL_TRANSPORT=inbox and UPLOAD_ENABLED=false.');
 
   const mongoUri = requireValue(values, 'MONGO_URI');
   const mongoUrl = new URL(mongoUri);
@@ -161,9 +150,8 @@ export function validateLocalEnvironment(
     throw new Error('MAIL_INBOX_URL must be the selected local Mailpit root URL.');
   }
   return {
-    profile: options.profile,
+    profile,
     target,
-    envFile: resolve(options.envFile),
     values,
     mongoUri,
     redis: { host: redisHost, port: target.redisPort, db: 0 },
@@ -172,20 +160,20 @@ export function validateLocalEnvironment(
   };
 }
 
-export async function loadLocalEnvironment(
-  options: LocalCommandOptions,
-): Promise<LocalEnvironment> {
-  if (!isAbsolute(options.envFile)) throw new Error('--env-file must be an absolute path.');
-  const metadata = await stat(options.envFile);
+export function loadLocalEnvironment(profile: LocalProfile): LocalEnvironment {
+  const { envFile } = LOCAL_TARGETS[profile];
+  const path = resolve(__dirname, '..', envFile);
+  const metadata = lstatSync(path, { throwIfNoEntry: false });
+  if (!metadata) throw new Error(`Missing ${envFile}. Run pnpm env:setup first.`);
   if (!metadata.isFile() || metadata.size > 65536) {
-    throw new Error('The explicit environment file must be a regular file smaller than 64 KiB.');
+    throw new Error(`${envFile} must be a regular file up to 64 KiB.`);
   }
-  const parsed = parseEnv(await readFile(options.envFile, 'utf8'));
+  const parsed = parseEnv(readFileSync(path, 'utf8'));
   const values: Record<string, string> = {};
   for (const [key, value] of Object.entries(parsed)) {
     if (value !== undefined) values[key] = value;
   }
-  return validateLocalEnvironment(options, values);
+  return validateLocalEnvironment(profile, values);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

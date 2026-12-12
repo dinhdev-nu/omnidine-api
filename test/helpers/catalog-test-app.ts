@@ -10,8 +10,8 @@ import { Order } from 'src/modules/orders/persistence/order.schema';
 import { UserRepository } from 'src/modules/users/persistence/user.repository';
 import { User } from 'src/modules/users/persistence/user.schema';
 import type { SystemRole, UserStatus } from 'src/modules/users/user.constants';
-import { loadLocalEnvironment } from '../../scripts/local-environment';
 import { record, string } from './auth-test-app';
+import { testEnvironment } from './test-environment';
 import { createTestRequest } from './test-http';
 import type { TestRequest } from './test-http';
 import { clearLoopbackQuotas } from './test-ip-quotas';
@@ -63,22 +63,10 @@ export function rows(page: Record<string, unknown>): Record<string, unknown>[] {
 }
 
 export async function catalogTestApp(): Promise<CatalogTestApp> {
-  if (
-    process.env.OMNIDINE_PROFILE !== 'test' ||
-    !process.env.OMNIDINE_ENV_FILE ||
-    process.env.NODE_ENV !== 'test'
-  )
-    throw new Error('An explicit isolated test profile is required.');
-  const environment = await loadLocalEnvironment({
-    profile: 'test',
-    envFile: process.env.OMNIDINE_ENV_FILE,
-  });
-  if (environment.mongoUri !== process.env.MONGO_URI) throw new Error('Test database mismatch.');
-  // ConfigModule must read the explicit test environment before the application module is loaded.
   const { createApplication } = await import('../../src/main');
   const app = await createApplication();
   await app.listen(0, '127.0.0.1');
-  const request = createTestRequest(app, environment.values.CORS_ORIGIN);
+  const request = createTestRequest(app, testEnvironment.values.CORS_ORIGIN);
   const db = app.get<Connection>(getConnectionToken());
   const redis = app.get(RedisService);
   for (const model of Object.values(db.models)) await model.createIndexes();
@@ -110,7 +98,7 @@ export async function catalogTestApp(): Promise<CatalogTestApp> {
       expect(registered.cookie).toBeNull();
       const verified = await request('/auths/verify-otp', {
         email,
-        otp: await deliveredOtp(environment.inboxUrl, email),
+        otp: await deliveredOtp(testEnvironment.inboxUrl, email),
       });
       expect(verified.status).toBe(200);
       expect(verified.cookie).toBeNull();
@@ -277,7 +265,8 @@ export async function catalogTestApp(): Promise<CatalogTestApp> {
         await db.collection('restaurants').deleteMany({ _id: { $in: restaurantIds } });
         await db.collection('user_sessions').deleteMany({ user_id: { $in: ownUserIds } });
         await db.collection('users').deleteMany({ _id: { $in: ownUserIds } });
-        for (const email of signupEmails) await clearTestEmail(environment.inboxUrl, redis, email);
+        for (const email of signupEmails)
+          await clearTestEmail(testEnvironment.inboxUrl, redis, email);
         for (const email of ownEmails) {
           const digest = createHash('sha256').update(email).digest('hex');
           await redis.client.del(`omnidine:throttle:auth:test:login:email:${digest}`);

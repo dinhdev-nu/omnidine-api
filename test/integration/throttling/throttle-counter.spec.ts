@@ -3,11 +3,8 @@ import { Test } from '@nestjs/testing';
 import type Redis from 'ioredis';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { ThrottleCounterStore } from 'src/infrastructure/throttling/throttle-counter.store';
-import {
-  assertRedisInstance,
-  createRedisClient,
-  loadLocalEnvironment,
-} from '../../../scripts/local-environment';
+import { assertRedisInstance, createRedisClient } from '../../../scripts/local-environment';
+import { testEnvironment } from '../../helpers/test-environment';
 
 describe('atomic throttle counters on the dedicated test Redis', () => {
   let client: Redis;
@@ -15,17 +12,9 @@ describe('atomic throttle counters on the dedicated test Redis', () => {
   const keys: string[] = [];
 
   beforeAll(async () => {
-    const envFile = process.env.OMNIDINE_ENV_FILE;
-    if (process.env.OMNIDINE_PROFILE !== 'test' || !envFile) {
-      throw new Error('Throttle integration requires the explicit local test profile.');
-    }
-    const environment = await loadLocalEnvironment({
-      profile: 'test',
-      envFile,
-    });
-    client = createRedisClient(environment);
+    client = createRedisClient(testEnvironment);
     await client.connect();
-    await assertRedisInstance(client, environment);
+    await assertRedisInstance(client, testEnvironment);
     const module = await Test.createTestingModule({
       providers: [ThrottleCounterStore, { provide: RedisService, useValue: { client } }],
     }).compile();

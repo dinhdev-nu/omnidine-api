@@ -5,12 +5,12 @@ import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import type { Connection } from 'mongoose';
-import { loadLocalEnvironment } from '../../../scripts/local-environment';
 import { AppConfigService } from 'src/config/config.service';
 import { MongoModule } from 'src/infrastructure/mongo/mongo.module';
 import { MongoTransactionService } from 'src/infrastructure/mongo/mongo-transaction.service';
 import { RedisModule } from 'src/infrastructure/redis/redis.module';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
+import { testEnvironment } from '../../helpers/test-environment';
 
 @Module({})
 class TestConfigurationModule {}
@@ -21,21 +21,14 @@ describe('infrastructure connections on dedicated test dependencies', () => {
   let redis: RedisService;
 
   beforeAll(async () => {
-    if (process.env.OMNIDINE_PROFILE !== 'test' || !process.env.OMNIDINE_ENV_FILE) {
-      throw new Error('Use the explicit test environment runner for infrastructure integration.');
-    }
-    const environment = await loadLocalEnvironment({
-      profile: 'test',
-      envFile: process.env.OMNIDINE_ENV_FILE,
-    });
     const config = new AppConfigService(
       new ConfigService({
         app: { shutdownTimeoutMs: 1000 },
         database: {
-          mongodbUri: environment.mongoUri,
-          redisHost: environment.redis.host,
-          redisPort: environment.redis.port,
-          redisDb: 0,
+          mongodbUri: testEnvironment.mongoUri,
+          redisHost: testEnvironment.redis.host,
+          redisPort: testEnvironment.redis.port,
+          redisDb: testEnvironment.redis.db,
           serverSelectionTimeoutMs: 5000,
           connectTimeoutMs: 5000,
           socketTimeoutMs: 10_000,

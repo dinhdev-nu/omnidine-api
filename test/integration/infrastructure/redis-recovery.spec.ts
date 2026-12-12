@@ -10,8 +10,6 @@ import { randomUUID } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
-import { loadLocalEnvironment } from '../../../scripts/local-environment';
-import type { LocalEnvironment } from '../../../scripts/local-environment';
 import { AppConfigService } from 'src/config/config.service';
 import { QueueModule } from 'src/infrastructure/queue/queue.module';
 import { RedisModule } from 'src/infrastructure/redis/redis.module';
@@ -19,6 +17,7 @@ import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { AuthNotificationProducer } from 'src/modules/auth/notifications/auth-notification.producer';
 import { AUTH_NOTIFICATION_QUEUE } from 'src/modules/auth/notifications/auth-notification-job.types';
 import type { AuthNotificationJobData } from 'src/modules/auth/notifications/auth-notification-job.types';
+import { testEnvironment } from '../../helpers/test-environment';
 import { RedisFaultProxy } from './redis-fault-proxy';
 
 @Module({})
@@ -77,20 +76,8 @@ function configuration(port: number, connectTimeoutMs = 500): AppConfigService {
 }
 
 describe('Redis and BullMQ recovery on dedicated test dependencies', () => {
-  let environment: LocalEnvironment;
-
-  beforeAll(async () => {
-    if (process.env.OMNIDINE_PROFILE !== 'test' || !process.env.OMNIDINE_ENV_FILE) {
-      throw new Error('Use the explicit test environment runner for recovery integration.');
-    }
-    environment = await loadLocalEnvironment({
-      profile: 'test',
-      envFile: process.env.OMNIDINE_ENV_FILE,
-    });
-  });
-
   it('automatically restores Redis, producer and worker after more than three refused reconnects', async () => {
-    const proxy = new RedisFaultProxy(environment.redis.host, environment.redis.port);
+    const proxy = new RedisFaultProxy(testEnvironment.redis.host, testEnvironment.redis.port);
     let application: TestingModule | undefined;
     let redis: RedisService | undefined;
     let queue: Queue<AuthNotificationJobData> | undefined;
