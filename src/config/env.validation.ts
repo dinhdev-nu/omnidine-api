@@ -1,5 +1,12 @@
 import { isIP } from 'node:net';
-import { INBOX_SMTP_HOSTS } from './email.config';
+import { DEFAULT_ACCESS_TTL, parseAccessTtlSeconds } from './auth.config';
+import {
+  DEFAULT_EMAIL_FROM,
+  DEFAULT_INBOX_HOST,
+  DEFAULT_INBOX_PORT,
+  INBOX_SMTP_HOSTS,
+} from './email.config';
+import { DEFAULT_UPLOAD_MAX_FILE_SIZE, DEFAULT_UPLOAD_MIME_TYPES } from './storage.config';
 
 export function validate(input: Record<string, unknown>): Record<string, string | number> {
   const values: Record<string, string> = {};
@@ -73,22 +80,10 @@ export function validate(input: Record<string, unknown>): Record<string, string 
   text('JWT_REFRESH_SECRET');
   text('OTP_HASH_SECRET');
   text('JWT_ISSUER', 'omnidine');
-  {
-    const value = text('JWT_ACCESS_TTL', '15m');
-    const match = /^([1-9]\d*)(ms|s|m|h|d)$/u.exec(value);
-    const unit = match?.[2];
-    const multiplier =
-      unit === 'ms'
-        ? 1
-        : unit === 's'
-          ? 1000
-          : unit === 'm'
-            ? 60_000
-            : unit === 'h'
-              ? 3_600_000
-              : 86_400_000;
-    if (!match || Number(match[1]) * multiplier > 900_000 || Number(match[1]) * multiplier < 1000)
-      errors.add('JWT_ACCESS_TTL');
+  try {
+    parseAccessTtlSeconds(text('JWT_ACCESS_TTL', DEFAULT_ACCESS_TTL));
+  } catch {
+    errors.add('JWT_ACCESS_TTL');
   }
   const authPrefix = text('PUBLIC_AUTH_PREFIX', '/auths');
   if (!/^\/(?:[a-zA-Z0-9_-]+\/)*auths$/u.test(authPrefix)) errors.add('PUBLIC_AUTH_PREFIX');
@@ -118,10 +113,10 @@ export function validate(input: Record<string, unknown>): Record<string, string 
     integer(key, fallback, minimum, 2_147_483_647);
   const transport = choice('EMAIL_TRANSPORT', ['inbox', 'sendgrid'], 'inbox');
   if (transport === 'inbox') {
-    const host = text('SMTP_HOST', '127.0.0.1');
+    const host = text('SMTP_HOST', DEFAULT_INBOX_HOST);
     if (!INBOX_SMTP_HOSTS.includes(host)) errors.add('SMTP_HOST');
-    integer('SMTP_PORT', 1025, 1, 65535);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(text('EMAIL_FROM', 'no-reply@omnidine.test')))
+    integer('SMTP_PORT', DEFAULT_INBOX_PORT, 1, 65535);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(text('EMAIL_FROM', DEFAULT_EMAIL_FROM)))
       errors.add('EMAIL_FROM');
   } else if (transport === 'sendgrid') {
     text('SENDGRID_API_KEY');
@@ -135,8 +130,8 @@ export function validate(input: Record<string, unknown>): Record<string, string 
       'CLOUDINARY_API_SECRET',
     ])
       text(key);
-    integer('UPLOAD_MAX_FILE_SIZE', 5 * 1024 * 1024, 1, 5 * 1024 * 1024);
-    text('UPLOAD_ALLOWED_MIME_TYPES', 'image/jpeg,image/png,image/webp');
+    integer('UPLOAD_MAX_FILE_SIZE', DEFAULT_UPLOAD_MAX_FILE_SIZE, 1, DEFAULT_UPLOAD_MAX_FILE_SIZE);
+    text('UPLOAD_ALLOWED_MIME_TYPES', DEFAULT_UPLOAD_MIME_TYPES);
   }
   if (errors.size > 0) throw new Error(`Config validation error: ${[...errors].join(', ')}`);
   const normalized: Record<string, string | number> = { ...values };

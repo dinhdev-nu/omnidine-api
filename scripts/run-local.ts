@@ -8,8 +8,8 @@ import {
 } from './local-environment';
 
 async function runLocal([mode, ...argv]: readonly string[]): Promise<void> {
-  if (!['api', 'environment', 'integration', 'e2e', 'performance'].includes(mode))
-    throw new Error('Choose api, environment, integration, e2e or performance.');
+  if (!['api', 'integration', 'e2e', 'performance'].includes(mode))
+    throw new Error('Choose api, integration, e2e or performance.');
   const testEnvironment = mode !== 'api';
   const options = parseLocalArguments(argv);
   if (testEnvironment && options.profile !== 'test')
@@ -28,20 +28,16 @@ async function runLocal([mode, ...argv]: readonly string[]): Promise<void> {
     throw new Error('OMNIDINE_OUTPUT_DIR must be an absolute directory outside the repository.');
   const actualOutput = await externalEnvironmentDirectory(outputDirectory);
   const uploadDirectory = await externalEnvironmentDirectory(join(actualOutput, 'uploads'));
-  const cacheDirectory = await externalEnvironmentDirectory(join(actualOutput, 'jest-cache'));
   const args = testEnvironment
     ? [
         require.resolve('jest/bin/jest'),
         '--config',
         'jest.config.ts',
         '--selectProjects',
-        mode === 'environment' ? 'integration' : mode,
-        ...(mode === 'environment'
-          ? ['--runTestsByPath', 'test/integration/environment.spec.ts']
-          : []),
+        mode,
         '--runInBand',
         '--cacheDirectory',
-        cacheDirectory,
+        await externalEnvironmentDirectory(join(actualOutput, 'jest-cache')),
       ]
     : ['-r', 'ts-node/register', '-r', 'tsconfig-paths/register', 'src/main.ts'];
   const child = spawn(process.execPath, args, {

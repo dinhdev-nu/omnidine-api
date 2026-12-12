@@ -1,3 +1,4 @@
+import { parseAccessTtlSeconds } from 'src/config/auth.config';
 import { validate } from 'src/config/env.validation';
 
 function environment(): Record<string, unknown> {
@@ -28,6 +29,16 @@ describe('foundation environment boundary', () => {
   });
 
   it.each([
+    ['1000ms', 1],
+    ['1999ms', 1],
+    ['30s', 30],
+    ['15m', 900],
+    ['900000ms', 900],
+  ])('converts JWT_ACCESS_TTL %s into whole seconds', (ttl, seconds) => {
+    expect(parseAccessTtlSeconds(ttl)).toBe(seconds);
+  });
+
+  it.each([
     ['PORT', '3000junk'],
     ['REDIS_DB', '-1'],
     ['THROTTLE_LIMIT', '0'],
@@ -37,6 +48,10 @@ describe('foundation environment boundary', () => {
     ['TRUST_PROXY', '127.0.0.1/99'],
     ['JWT_ACCESS_TTL', '16m'],
     ['JWT_ACCESS_TTL', '0s'],
+    ['JWT_ACCESS_TTL', '999ms'],
+    ['JWT_ACCESS_TTL', '900001ms'],
+    ['JWT_ACCESS_TTL', '1h'],
+    ['JWT_ACCESS_TTL', '60'],
     ['CORS_ORIGIN', '*'],
     ['CORS_ORIGIN', 'https://example.test/private'],
     ['COOKIE_SECURE', 'yes'],

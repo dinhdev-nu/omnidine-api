@@ -9,7 +9,6 @@ import { json } from 'express';
 import type { ClientSession, Connection } from 'mongoose';
 import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { Server } from 'node:http';
 import { AppConfigModule } from 'src/config/config.module';
 import { ApiExceptionFilter } from 'src/infrastructure/http/filters/api-exception.filter';
 import { ResponseEnvelopeInterceptor } from 'src/infrastructure/http/interceptors/response-envelope.interceptor';
@@ -37,10 +36,10 @@ import { User } from 'src/modules/users/persistence/user.schema';
 import type { SystemRole, UserStatus } from 'src/modules/users/user.constants';
 import { UsersModule } from 'src/modules/users/users.module';
 import { loadLocalEnvironment } from '../../scripts/local-environment';
-import { record, string } from './auth-test-app';
-import { checkExchange } from './openapi-contract';
+import { string } from './auth-test-app';
+import { createTestRequest } from './test-http';
+import type { TestRequest } from './test-http';
 import { clearLoopbackQuotas } from './test-ip-quotas';
-import type { AuthHttpResult } from './auth-test-app';
 
 @Controller('tenant-test/:restaurantId')
 class TenantAccessTestController {
@@ -69,11 +68,7 @@ export interface TenantTestApp {
   app: NestExpressApplication;
   db: Connection;
   redis: RedisService;
-  request(
-    path: string,
-    body?: unknown,
-    options?: { method?: string; token?: string | null },
-  ): Promise<AuthHttpResult>;
+  request: TestRequest;
   fixture(options?: {
     status?: UserStatus;
     systemRole?: SystemRole;
@@ -162,42 +157,13 @@ export async function tenantTestApp(): Promise<TenantTestApp> {
   app.use(json({ limit: '1mb', strict: true }));
   app.use(cookieParser());
   await app.listen(0, '127.0.0.1');
-  const server: unknown = app.getHttpServer();
-  if (!(server instanceof Server)) throw new Error('Expected HTTP server');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected test listener');
-  const url = `http://127.0.0.1:${address.port}`;
-  const origin = string(environment.values.CORS_ORIGIN?.split(',')[0]);
+  const request = createTestRequest(app, environment.values.CORS_ORIGIN);
   const db = app.get<Connection>(getConnectionToken());
   const redis = app.get(RedisService);
   for (const model of Object.values(db.models)) await model.createIndexes();
   const ownUserIds: Types.ObjectId[] = [];
   const ownEmails: string[] = [];
   const passwordHash = await hash('Password 123!', AUTH_POLICY.bcryptCost);
-  const request: TenantTestApp['request'] = async (path, body, options = {}) => {
-    const method = options.method ?? (body === undefined ? 'GET' : 'POST');
-    const response = await fetch(url + path, {
-      method,
-      headers: {
-        Connection: 'close',
-        'Content-Type': 'application/json',
-        Origin: origin,
-        'X-Requested-With': 'OmniDine',
-        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const parsed = record(await response.json());
-    checkExchange(method, path, body, response, parsed);
-    return {
-      status: response.status,
-      body: parsed,
-      data: parsed.data ? record(parsed.data) : {},
-      cookie: response.headers.get('set-cookie'),
-      retryAfter: response.headers.get('retry-after'),
-    };
-  };
   return {
     app,
     db,

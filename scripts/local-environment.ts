@@ -1,13 +1,13 @@
 import { readFile, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { mongo } from 'mongoose';
 import Redis from 'ioredis';
+import { isInsideRepository } from './environment-storage';
 
 export type LocalProfile = 'demo' | 'test';
 
-export interface LocalProfileTarget {
-  readonly profile: LocalProfile;
+interface LocalProfileTarget {
   readonly database: string;
   readonly replicaSet: string;
   readonly mongoPort: number;
@@ -20,7 +20,6 @@ export interface LocalProfileTarget {
 
 export const LOCAL_TARGETS: Readonly<Record<LocalProfile, LocalProfileTarget>> = {
   demo: {
-    profile: 'demo',
     database: 'omnidine_demo',
     replicaSet: 'omnidine-demo',
     mongoPort: 27117,
@@ -31,7 +30,6 @@ export const LOCAL_TARGETS: Readonly<Record<LocalProfile, LocalProfileTarget>> =
     inboxPort: 18025,
   },
   test: {
-    profile: 'test',
     database: 'omnidine_test',
     replicaSet: 'omnidine-test',
     mongoPort: 27118,
@@ -110,13 +108,7 @@ export function validateLocalEnvironment(
   const target = LOCAL_TARGETS[options.profile];
   if (!target) throw new Error('Only demo and test local profiles are allowed.');
   if (!isAbsolute(options.envFile)) throw new Error('--env-file must be an absolute path.');
-  const fromRepository = relative(resolve(__dirname, '..'), resolve(options.envFile));
-  if (
-    fromRepository === '' ||
-    (fromRepository !== '..' &&
-      !fromRepository.startsWith(`..${sep}`) &&
-      !isAbsolute(fromRepository))
-  ) {
+  if (isInsideRepository(resolve(__dirname, '..'), options.envFile)) {
     throw new Error('Keep local environment files outside the repository in Codex storage.');
   }
   if (values.OMNIDINE_PROFILE !== options.profile) {

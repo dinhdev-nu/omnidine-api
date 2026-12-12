@@ -16,6 +16,7 @@ import { OrderRepository } from 'src/modules/orders/persistence/order.repository
 import type { OrderRecord } from 'src/modules/orders/persistence/order.schema';
 import { RestaurantAccessService } from 'src/modules/restaurants/access/restaurant-access.service';
 import { RestaurantRepository } from 'src/modules/restaurants/persistence/restaurant.repository';
+import type { RestaurantRecord } from 'src/modules/restaurants/persistence/restaurant.schema';
 import { TableRepository } from 'src/modules/tables/persistence/table.repository';
 import { toTableResponse } from 'src/modules/tables/table-response.mapper';
 import type { TableResponse } from 'src/modules/tables/table-response.mapper';
@@ -27,6 +28,8 @@ import { toPaymentResponse } from './payment-response.mapper';
 import type { PaymentResponse } from './payment-response.mapper';
 import { PaymentRepository } from './persistence/payment.repository';
 import type { PaymentRecord } from './persistence/payment.schema';
+
+type PaymentDetails = Omit<PaymentRecord, 'receipt_snapshot'>;
 
 export interface CheckoutResponse {
   payment: PaymentResponse;
@@ -191,70 +194,31 @@ export class CheckoutService {
           if (!user) throw missing();
           if (order.order_type === 'dine_in' && (!order.table_id || !order.table_snapshot))
             throw conflict('TABLE_ORDER_MISMATCH');
+
           const cashTendered = dto.method === 'cash' ? dto.cash_tendered : null;
-          const changeAmount = cashTendered === null ? 0 : cashTendered - order.total_amount;
-          const referenceNumber = dto.method === 'banking_transfer' ? dto.reference_number : null;
+          const details: PaymentDetails = {
+            _id: paymentId,
+            restaurant_id: restaurantId,
+            order_id: orderId,
+            payment_number: number,
+            amount: order.total_amount,
+            method: dto.method,
+            status: 'completed',
+            cash_tendered: cashTendered,
+            change_amount: cashTendered === null ? 0 : cashTendered - order.total_amount,
+            reference_number: dto.method === 'banking_transfer' ? dto.reference_number : null,
+            idempotency_key: key,
+            request_fingerprint: fingerprint,
+            processed_by_user_id: user._id,
+            processed_at: now,
+            notes: dto.notes ?? null,
+            created_at: now,
+            updated_at: now,
+          };
           const payment = await this.payments.create(
             {
-              _id: paymentId,
-              restaurant_id: restaurantId,
-              order_id: orderId,
-              payment_number: number,
-              amount: order.total_amount,
-              method: dto.method,
-              status: 'completed',
-              cash_tendered: cashTendered,
-              change_amount: changeAmount,
-              reference_number: referenceNumber,
-              idempotency_key: key,
-              request_fingerprint: fingerprint,
-              processed_by_user_id: user._id,
-              processed_at: now,
-              notes: dto.notes ?? null,
-              receipt_snapshot: buildReceiptSnapshot({
-                paymentId,
-                paymentNumber: number,
-                order: {
-                  id: orderId,
-                  orderNumber: order.order_number,
-                  orderType: order.order_type,
-                  table: order.table_snapshot,
-                  items: order.items.map((item) => ({
-                    id: item._id,
-                    itemName: item.item_name,
-                    unitPrice: item.unit_price,
-                    quantity: item.quantity,
-                    totalPrice: item.total_price,
-                    notes: item.notes,
-                    status: item.status,
-                  })),
-                  subtotal: order.subtotal,
-                  discountType: order.discount_type,
-                  discountValue: order.discount_value,
-                  discountAmount: order.discount_amount,
-                  taxRate: order.tax_rate,
-                  serviceChargeRate: order.service_charge_rate,
-                  taxAmount: order.tax_amount,
-                  serviceChargeAmount: order.service_charge_amount,
-                  totalAmount: order.total_amount,
-                },
-                restaurant: {
-                  id: restaurant._id,
-                  name: restaurant.name,
-                  address: restaurant.address,
-                  city: restaurant.city,
-                  phone: restaurant.phone,
-                },
-                processedBy: { userId: user._id, fullName: user.full_name },
-                method: dto.method,
-                amount: order.total_amount,
-                cashTendered,
-                changeAmount,
-                referenceNumber,
-                processedAt: now,
-              }),
-              created_at: now,
-              updated_at: now,
+              ...details,
+              receipt_snapshot: this.receiptForPayment(details, order, restaurant, user.full_name),
             },
             session,
           );
@@ -317,6 +281,56 @@ export class CheckoutService {
       }
     }
     throw unavailable('DEPENDENCY_UNAVAILABLE');
+  }
+
+  private receiptForPayment(
+    payment: PaymentDetails,
+    order: OrderRecord,
+    restaurant: RestaurantRecord,
+    cashierName: string,
+  ): PaymentRecord['receipt_snapshot'] {
+    return buildReceiptSnapshot({
+      paymentId: payment._id,
+      paymentNumber: payment.payment_number,
+      order: {
+        id: payment.order_id,
+        orderNumber: order.order_number,
+        orderType: order.order_type,
+        table: order.table_snapshot,
+        items: order.items.map((item) => ({
+          id: item._id,
+          itemName: item.item_name,
+          unitPrice: item.unit_price,
+          quantity: item.quantity,
+          totalPrice: item.total_price,
+          notes: item.notes,
+          status: item.status,
+        })),
+        subtotal: order.subtotal,
+        discountType: order.discount_type,
+        discountValue: order.discount_value,
+        discountAmount: order.discount_amount,
+        taxRate: order.tax_rate,
+        serviceChargeRate: order.service_charge_rate,
+        taxAmount: order.tax_amount,
+        serviceChargeAmount: order.service_charge_amount,
+        totalAmount: order.total_amount,
+      },
+      restaurant: {
+        id: restaurant._id,
+        name: restaurant.name,
+        address: restaurant.address,
+        city: restaurant.city,
+        phone: restaurant.phone,
+      },
+      processedBy: { userId: payment.processed_by_user_id, fullName: cashierName },
+      method: payment.method,
+      amount: payment.amount,
+      cashTendered: payment.cash_tendered,
+      changeAmount: payment.change_amount,
+      referenceNumber: payment.reference_number,
+      processedAt: payment.processed_at,
+    });
   }
 
   private async fromExisting(

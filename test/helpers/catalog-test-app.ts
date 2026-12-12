@@ -4,7 +4,6 @@ import { hash } from 'bcrypt';
 import type { ClientSession, Connection } from 'mongoose';
 import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { Server } from 'node:http';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { AUTH_POLICY } from 'src/modules/auth/auth.constants';
 import { Order } from 'src/modules/orders/persistence/order.schema';
@@ -13,9 +12,9 @@ import { User } from 'src/modules/users/persistence/user.schema';
 import type { SystemRole, UserStatus } from 'src/modules/users/user.constants';
 import { loadLocalEnvironment } from '../../scripts/local-environment';
 import { record, string } from './auth-test-app';
-import { checkExchange } from './openapi-contract';
+import { createTestRequest } from './test-http';
+import type { TestRequest } from './test-http';
 import { clearLoopbackQuotas } from './test-ip-quotas';
-import type { AuthHttpResult } from './auth-test-app';
 import type { TenantActor } from './tenant-test-app';
 import { clearTestEmail, deliveredOtp } from './test-inbox';
 
@@ -23,11 +22,7 @@ export interface CatalogTestApp {
   app: NestExpressApplication;
   db: Connection;
   redis: RedisService;
-  request(
-    path: string,
-    body?: unknown,
-    options?: { method?: string; token?: string | null },
-  ): Promise<AuthHttpResult>;
+  request: TestRequest;
   fixture(options?: { status?: UserStatus; systemRole?: SystemRole }): Promise<TenantActor>;
   signup(fullName: string): Promise<TenantActor>;
   restaurant(owner: TenantActor, input?: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -83,42 +78,13 @@ export async function catalogTestApp(): Promise<CatalogTestApp> {
   const { createApplication } = await import('../../src/main');
   const app = await createApplication();
   await app.listen(0, '127.0.0.1');
-  const server: unknown = app.getHttpServer();
-  if (!(server instanceof Server)) throw new Error('Expected HTTP server.');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected test listener.');
-  const url = `http://127.0.0.1:${address.port}`;
-  const origin = string(environment.values.CORS_ORIGIN?.split(',')[0]);
+  const request = createTestRequest(app, environment.values.CORS_ORIGIN);
   const db = app.get<Connection>(getConnectionToken());
   const redis = app.get(RedisService);
   for (const model of Object.values(db.models)) await model.createIndexes();
   const ownEmails: string[] = [];
   const signupEmails: string[] = [];
   const passwordHash = await hash('Password 123!', AUTH_POLICY.bcryptCost);
-  const request: CatalogTestApp['request'] = async (path, body, options = {}) => {
-    const method = options.method ?? (body === undefined ? 'GET' : 'POST');
-    const response = await fetch(url + path, {
-      method,
-      headers: {
-        Connection: 'close',
-        'Content-Type': 'application/json',
-        Origin: origin,
-        'X-Requested-With': 'OmniDine',
-        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const parsed = record(await response.json());
-    checkExchange(method, path, body, response, parsed);
-    return {
-      status: response.status,
-      body: parsed,
-      data: parsed.data ? record(parsed.data) : {},
-      cookie: response.headers.get('set-cookie'),
-      retryAfter: response.headers.get('retry-after'),
-    };
-  };
   async function created(
     path: string,
     body: unknown,

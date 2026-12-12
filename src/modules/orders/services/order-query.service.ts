@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
 import type { AuthActor } from 'src/modules/auth/types/auth.types';
+import { reportPeriod } from 'src/modules/reports/domain/report-period';
 import { RestaurantAccessService } from 'src/modules/restaurants/access/restaurant-access.service';
 import { TableRepository } from 'src/modules/tables/persistence/table.repository';
 import type { ListOrdersQueryDto } from '../dto/list-orders-query.dto';
@@ -37,19 +38,15 @@ export class OrderQueryService {
       const tableId = query.table_id === undefined ? undefined : new Types.ObjectId(query.table_id);
       if (tableId && !(await this.tables.findInRestaurant(tableId, restaurantId)))
         throw missingOrderResource();
-      // The system business timezone is fixed to Asia/Ho_Chi_Minh (UTC+07:00, no DST).
-      const createdFrom =
-        query.date === undefined ? undefined : new Date(`${query.date}T00:00:00+07:00`);
-      const createdBefore =
-        createdFrom === undefined ? undefined : new Date(createdFrom.getTime() + 86_400_000);
+      const period = reportPeriod(query.date);
       const page = await this.orders.listInRestaurant(restaurantId, {
         page: query.page,
         limit: query.limit,
         status: query.status,
         orderType: query.order_type,
         tableId,
-        createdFrom,
-        createdBefore,
+        createdFrom: period?.start,
+        createdBefore: period?.end,
         requestId: query.request_id,
       });
       return {
