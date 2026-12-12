@@ -4,6 +4,7 @@ import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
 import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import { OrderRepository } from 'src/modules/orders/persistence/order.repository';
+import { reportPeriod } from 'src/modules/reports/domain/report-period';
 import { RestaurantAccessService } from 'src/modules/restaurants/access/restaurant-access.service';
 import type { ListPaymentsQueryDto } from './dto/list-payments-query.dto';
 import { toPaymentResponse } from './payment-response.mapper';
@@ -37,18 +38,14 @@ export class PaymentsService {
       const orderId = query.order_id === undefined ? undefined : new Types.ObjectId(query.order_id);
       if (orderId && !(await this.orders.findByIdInRestaurant(orderId, restaurantId)))
         throw missingPaymentResource();
-      // The fixed business timezone is Asia/Ho_Chi_Minh (UTC+07:00, without DST).
-      const processedFrom =
-        query.date === undefined ? undefined : new Date(`${query.date}T00:00:00+07:00`);
-      const processedBefore =
-        processedFrom === undefined ? undefined : new Date(processedFrom.getTime() + 86_400_000);
+      const period = reportPeriod(query.date);
       const page = await this.payments.listInRestaurant(restaurantId, {
         page: query.page,
         limit: query.limit,
         orderId,
         method: query.method,
-        processedFrom,
-        processedBefore,
+        processedFrom: period?.start,
+        processedBefore: period?.end,
       });
       return {
         data: page.records.map(toPaymentResponse),

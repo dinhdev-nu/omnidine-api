@@ -22,15 +22,10 @@ function baseEnvironment(): Record<string, unknown> {
     JWT_ACCESS_TTL: '15m',
     JWT_REFRESH_SECRET: 'unit-refresh-secret',
     LOG_LEVEL: 'error',
-    LOG_DIR: 'unused-unit-log-path',
-    LOG_FILE_NAME: 'unit',
-    LOG_MAX_SIZE_MB: '5',
-    LOG_MAX_FILES_DAYS: '1',
     REDIS_HOST: '127.0.0.1',
     REDIS_PORT: '6379',
     REDIS_DB: '15',
     MONGO_URI: 'mongodb://127.0.0.1:27018/omnidine_test?replicaSet=rs0',
-    CLIENT_URL: 'http://localhost:4028',
   };
 }
 

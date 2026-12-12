@@ -9,6 +9,7 @@ import { MenuItemRepository } from 'src/modules/menu/persistence/menu-item.repos
 import { record, string } from '../../helpers/auth-test-app';
 import { catalogTestApp } from '../../helpers/catalog-test-app';
 import type { CatalogTestApp } from '../../helpers/catalog-test-app';
+import { checkExchange } from '../../helpers/openapi-contract';
 import { gate } from '../../helpers/tenant-test-app';
 import type { TenantActor } from '../../helpers/tenant-test-app';
 
@@ -142,6 +143,7 @@ describe('Scoped image upload, assignment, replacement and recovery through real
       signal: AbortSignal.timeout(15_000),
     });
     const body = record(await response.json());
+    checkExchange('POST', path, form, response, body);
     return { status: response.status, body, data: body.data ? record(body.data) : {} };
   }
 

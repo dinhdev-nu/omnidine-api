@@ -6,6 +6,7 @@ import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
 import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import { MembershipRepository } from 'src/modules/staff/persistence/membership.repository';
 import { RestaurantRepository } from '../persistence/restaurant.repository';
+import type { RestaurantRecord } from '../persistence/restaurant.schema';
 import type {
   RestaurantAccessContext,
   RestaurantCapability,
@@ -29,6 +30,22 @@ export class RestaurantAccessService {
     capabilities: readonly RestaurantCapability[],
     session?: ClientSession,
   ): Promise<RestaurantAccessContext> {
+    const { context } = await this.resolveWithRestaurant(
+      actor,
+      restaurantId,
+      capabilities,
+      session,
+    );
+    return context;
+  }
+
+  // Reuse the authorized record only within the snapshot that established access.
+  async resolveWithRestaurant(
+    actor: AuthActor,
+    restaurantId: Types.ObjectId,
+    capabilities: readonly RestaurantCapability[],
+    session?: ClientSession,
+  ): Promise<{ context: RestaurantAccessContext; restaurant: RestaurantRecord }> {
     try {
       const restaurant = await this.restaurants.findById(restaurantId, session);
       if (!restaurant) throw unavailableScope();
@@ -68,7 +85,15 @@ export class RestaurantAccessService {
           reason: 'RESTAURANT_ARCHIVED',
         });
       }
-      return { userId: actor.userId, restaurantId: restaurantId.toHexString(), role, membershipId };
+      return {
+        context: {
+          userId: actor.userId,
+          restaurantId: restaurantId.toHexString(),
+          role,
+          membershipId,
+        },
+        restaurant,
+      };
     } catch (error: unknown) {
       if (error instanceof ApiException) throw error;
       throw new ApiException(503, ERROR_CODES.INTERNAL, 'Restaurant access is unavailable.', {

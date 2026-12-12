@@ -83,7 +83,22 @@ describe('Checkout, receipt snapshots and single settlement through real HTTP/Mo
       .collection('payments')
       .findOne({ _id: new Types.ObjectId(string(payment.id)) });
     if (!saved) throw new Error('Expected committed Payment.');
-    expect(record(saved.receipt_snapshot).currency).toBe('VND');
+    // Read through the driver so Mongoose cannot hide a wrong BSON type on disk.
+    const snapshot = record(saved.receipt_snapshot);
+    expect(snapshot.currency).toBe('VND');
+    expect([
+      snapshot.payment_id,
+      snapshot.order_id,
+      record(snapshot.restaurant).id,
+      orderItems(snapshot)[0].order_item_id,
+      record(snapshot.processed_by).user_id,
+    ]).toStrictEqual([
+      new Types.ObjectId(string(payment.id)),
+      new Types.ObjectId(string(order.id)),
+      new Types.ObjectId(scenario.restaurantId),
+      new Types.ObjectId(string(orderItems(order)[0].id)),
+      scenario.owner.id,
+    ]);
     expect(saved).not.toHaveProperty('currency');
     expect(await state.getOrder(scenario, string(order.id))).toEqual(result.data.order);
   });

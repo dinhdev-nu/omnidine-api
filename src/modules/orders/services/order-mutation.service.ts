@@ -8,7 +8,7 @@ import { MongoTransactionService } from 'src/infrastructure/mongo/mongo-transact
 import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import { MenuItemRepository } from 'src/modules/menu/persistence/menu-item.repository';
 import { RestaurantAccessService } from 'src/modules/restaurants/access/restaurant-access.service';
-import { RestaurantRepository } from 'src/modules/restaurants/persistence/restaurant.repository';
+import type { PlatformStatus } from 'src/modules/restaurants/restaurant.constants';
 import { TableRepository } from 'src/modules/tables/persistence/table.repository';
 import {
   canAddOrderItems,
@@ -36,6 +36,7 @@ import type { OrderMutationChanges } from '../persistence/order.repository';
 import type { OrderRecord } from '../persistence/order.schema';
 
 interface MutationContext {
+  platformStatus: PlatformStatus;
   order: OrderRecord;
   policy: OrderPolicyContext;
   session: ClientSession;
@@ -107,7 +108,6 @@ export class OrderMutationService {
   constructor(
     private readonly orders: OrderRepository,
     private readonly menu: MenuItemRepository,
-    private readonly restaurants: RestaurantRepository,
     private readonly tables: TableRepository,
     private readonly access: RestaurantAccessService,
     private readonly transactions: MongoTransactionService,
@@ -138,23 +138,20 @@ export class OrderMutationService {
   ): Promise<OrderResponse> {
     return this.mutate(actor, restaurantId, orderId, dto.expected_version, async (context) => {
       requirePolicy(
-        canAddOrderItems(context.policy, { platformStatus: 'active', isSaleable: true }),
-      );
-      if (context.order.items.length + dto.items.length > MAX_ORDER_ITEMS)
-        throw conflict('ITEM_LIMIT_EXCEEDED');
-      const restaurant = await this.restaurants.findById(restaurantId, context.session);
-      if (!restaurant) throw missing();
-      requirePolicy(
         canAddOrderItems(context.policy, {
-          platformStatus: restaurant.platform_status,
+          platformStatus: context.platformStatus,
           isSaleable: true,
         }),
       );
+      if (context.order.items.length + dto.items.length > MAX_ORDER_ITEMS)
+        throw conflict('ITEM_LIMIT_EXCEEDED');
       const ids = dto.items.map((item) => new Types.ObjectId(item.menu_item_id));
-      const scoped = await this.menu.findByIdsInRestaurant(restaurantId, ids, context.session);
-      const scopedIds = new Set(scoped.map((item) => item._id.toHexString()));
-      if (ids.some((id) => !scopedIds.has(id.toHexString()))) throw missing();
-      const saleable = await this.menu.findSaleableByIds(restaurantId, ids, context.session);
+      const saleable = await this.menu.findOrderItemsInRestaurant(
+        restaurantId,
+        ids,
+        context.session,
+      );
+      if (!saleable) throw missing();
       const byId = new Map(saleable.map((item) => [item._id.toHexString(), item]));
       const now = new Date();
       const additions: OrderItem[] = dto.items.map((line) => {
@@ -196,15 +193,13 @@ export class OrderMutationService {
       const change = { quantity: dto.quantity };
       requirePolicy(
         canEditOrderItem(context.policy, index, change, {
-          platformStatus: 'active',
+          platformStatus: context.platformStatus,
           isSaleable: true,
         }),
       );
       const current = context.order.items[index];
       if (!current) throw missing();
       if (dto.quantity !== undefined && dto.quantity > current.quantity) {
-        const restaurant = await this.restaurants.findById(restaurantId, context.session);
-        if (!restaurant) throw missing();
         const saleable = await this.menu.findSaleableByIds(
           restaurantId,
           [current.menu_item_id],
@@ -212,7 +207,7 @@ export class OrderMutationService {
         );
         requirePolicy(
           canEditOrderItem(context.policy, index, change, {
-            platformStatus: restaurant.platform_status,
+            platformStatus: context.platformStatus,
             isSaleable: saleable.length === 1,
           }),
         );
@@ -334,7 +329,7 @@ export class OrderMutationService {
   ): Promise<OrderResponse> {
     try {
       return await this.transactions.run(async (session) => {
-        const access = await this.access.resolve(
+        const { context: access, restaurant } = await this.access.resolveWithRestaurant(
           actor,
           restaurantId,
           ['operations:access'],
@@ -353,7 +348,12 @@ export class OrderMutationService {
             items: order.items,
           },
         };
-        const changes = await change({ order, policy, session });
+        const changes = await change({
+          order,
+          policy,
+          session,
+          platformStatus: restaurant.platform_status,
+        });
         if (changes === null) return toOrderResponse(order);
         const saved = await this.orders.updateIfVersionMatches(order, changes, session);
         if (!saved) throw conflict('STALE_VERSION');

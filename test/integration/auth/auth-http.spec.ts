@@ -858,9 +858,11 @@ describe('Users and Auth through real HTTP, Mongo transactions, Redis and inbox'
     const user = await state.fixture();
     const signedIn = await login(user.email);
     const claims = state.app.get(AuthTokenService).verify(token(signedIn), 'access');
+    const sessionId = new Types.ObjectId(claims.sid);
     const session = await state.app
       .get(UserSessionRepository)
-      .findById(new Types.ObjectId(claims.sid));
+      .findActiveById(sessionId, user._id, new Date());
+    expect(session).toMatchObject({ _id: sessionId, user_id: user._id });
     expect(session).not.toHaveProperty('token_hash');
   });
 
@@ -890,6 +892,20 @@ describe('Users and Auth through real HTTP, Mongo transactions, Redis and inbox'
     expect(sendBlocked.status).toBe(429);
     expect(Number(sendBlocked.retryAfter)).toBeGreaterThan(0);
   });
+
+  it('delivers a verification code on resend without opening a session', async () => {
+    const { email } = await state.fixture('pending');
+    const sent = await state.request('/auths/resend-otp', { email });
+    expect(sent.status).toBe(202);
+    expect(sent.cookie).toBeNull();
+    const verified = await state.request('/auths/verify-otp', {
+      email,
+      otp: await state.otp(email),
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.cookie).toBeNull();
+    expect((await state.app.get(UserRepository).findByEmail(email))?.status).toBe('active');
+  }, 15_000);
 
   it('enforces cooldown, invalidates old codes on resend and consumes attempts atomically', async () => {
     const user = await state.fixture('pending');

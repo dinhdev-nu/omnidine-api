@@ -3,8 +3,8 @@ export interface ReportPeriod {
   end: Date;
 }
 
-export function reportPeriod(date: string): ReportPeriod | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(date)) return undefined;
+export function reportPeriod(date: string | undefined): ReportPeriod | undefined {
+  if (date === undefined || !/^\d{4}-\d{2}-\d{2}$/u.test(date)) return undefined;
   const calendarDay = new Date(`${date}T00:00:00.000Z`);
   if (!Number.isFinite(calendarDay.getTime()) || calendarDay.toISOString().slice(0, 10) !== date)
     return undefined;

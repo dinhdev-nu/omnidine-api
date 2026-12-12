@@ -4,7 +4,6 @@ import { hash } from 'bcrypt';
 import type { ClientSession, Connection } from 'mongoose';
 import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { Server } from 'node:http';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { AUTH_POLICY } from 'src/modules/auth/auth.constants';
 import { Order } from 'src/modules/orders/persistence/order.schema';
@@ -13,19 +12,19 @@ import { User } from 'src/modules/users/persistence/user.schema';
 import type { SystemRole, UserStatus } from 'src/modules/users/user.constants';
 import { loadLocalEnvironment } from '../../scripts/local-environment';
 import { record, string } from './auth-test-app';
-import type { AuthHttpResult } from './auth-test-app';
+import { createTestRequest } from './test-http';
+import type { TestRequest } from './test-http';
+import { clearLoopbackQuotas } from './test-ip-quotas';
 import type { TenantActor } from './tenant-test-app';
+import { clearTestEmail, deliveredOtp } from './test-inbox';
 
 export interface CatalogTestApp {
   app: NestExpressApplication;
   db: Connection;
   redis: RedisService;
-  request(
-    path: string,
-    body?: unknown,
-    options?: { method?: string; token?: string | null },
-  ): Promise<AuthHttpResult>;
+  request: TestRequest;
   fixture(options?: { status?: UserStatus; systemRole?: SystemRole }): Promise<TenantActor>;
+  signup(fullName: string): Promise<TenantActor>;
   restaurant(owner: TenantActor, input?: Record<string, unknown>): Promise<Record<string, unknown>>;
   category(
     owner: TenantActor,
@@ -79,40 +78,13 @@ export async function catalogTestApp(): Promise<CatalogTestApp> {
   const { createApplication } = await import('../../src/main');
   const app = await createApplication();
   await app.listen(0, '127.0.0.1');
-  const server: unknown = app.getHttpServer();
-  if (!(server instanceof Server)) throw new Error('Expected HTTP server.');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected test listener.');
-  const url = `http://127.0.0.1:${address.port}`;
-  const origin = string(environment.values.CORS_ORIGIN?.split(',')[0]);
+  const request = createTestRequest(app, environment.values.CORS_ORIGIN);
   const db = app.get<Connection>(getConnectionToken());
   const redis = app.get(RedisService);
   for (const model of Object.values(db.models)) await model.createIndexes();
-  const ownUserIds: Types.ObjectId[] = [];
   const ownEmails: string[] = [];
+  const signupEmails: string[] = [];
   const passwordHash = await hash('Password 123!', AUTH_POLICY.bcryptCost);
-  const request: CatalogTestApp['request'] = async (path, body, options = {}) => {
-    const response = await fetch(url + path, {
-      method: options.method ?? (body === undefined ? 'GET' : 'POST'),
-      headers: {
-        Connection: 'close',
-        'Content-Type': 'application/json',
-        Origin: origin,
-        'X-Requested-With': 'OmniDine',
-        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const parsed = record(await response.json());
-    return {
-      status: response.status,
-      body: parsed,
-      data: parsed.data ? record(parsed.data) : {},
-      cookie: response.headers.get('set-cookie'),
-      retryAfter: response.headers.get('retry-after'),
-    };
-  };
   async function created(
     path: string,
     body: unknown,
@@ -128,12 +100,41 @@ export async function catalogTestApp(): Promise<CatalogTestApp> {
     db,
     redis,
     request,
+    async signup(fullName) {
+      const email = `signup-${randomUUID()}@omnidine.test`;
+      const password = randomUUID();
+      signupEmails.push(email);
+      const registered = await request('/auths/register', { email, password, full_name: fullName });
+      expect(registered.status).toBe(201);
+      expect(registered.data).toEqual({ email, verification_required: true });
+      expect(registered.cookie).toBeNull();
+      const verified = await request('/auths/verify-otp', {
+        email,
+        otp: await deliveredOtp(environment.inboxUrl, email),
+      });
+      expect(verified.status).toBe(200);
+      expect(verified.cookie).toBeNull();
+      const signedIn = await request('/auths/login', { email, password });
+      expect(signedIn.status).toBe(200);
+      const user = record(signedIn.data.user);
+      expect(user).toMatchObject({
+        email,
+        full_name: fullName,
+        status: 'active',
+        system_role: 'user',
+      });
+      return {
+        id: new Types.ObjectId(string(user.id)),
+        email,
+        fullName,
+        token: string(signedIn.data.access_token),
+      };
+    },
     async fixture(options = {}) {
       const email = `catalog-${randomUUID()}@omnidine.test`;
       const user = await app
         .get(UserRepository)
         .createPending({ email, passwordHash, fullName: 'Catalog User' });
-      ownUserIds.push(user._id);
       ownEmails.push(email);
       const status = options.status ?? 'active';
       await db.collection<User>('users').updateOne(
@@ -252,26 +253,31 @@ export async function catalogTestApp(): Promise<CatalogTestApp> {
       if (!order) throw new Error('Expected an Order fixture.');
       return order._id;
     },
-    async clearIpQuotas() {
-      // Serialized cases share loopback; clear only its technical windows, including the global gate.
-      for (const name of ['global', 'auth-send', 'auth-login']) {
-        const key = `omnidine:throttle:${name}:${createHash('sha256').update(`${name}:ip:127.0.0.1`).digest('hex')}`;
-        await redis.client.del(key, `${key}:block`);
-      }
-    },
+    clearIpQuotas: () => clearLoopbackQuotas(redis),
     async close() {
       try {
+        const ownUserIds = await db.collection<User>('users').distinct('_id', {
+          email: { $in: [...ownEmails, ...signupEmails] },
+        });
         const restaurants = await db
           .collection<{ _id: Types.ObjectId }>('restaurants')
           .find({ owner_id: { $in: ownUserIds } })
           .toArray();
         const restaurantIds = restaurants.map((restaurant) => restaurant._id);
-        for (const collection of ['orders', 'menu_items', 'menu_categories', 'tables', 'staff'])
+        for (const collection of [
+          'payments',
+          'orders',
+          'menu_items',
+          'menu_categories',
+          'tables',
+          'staff',
+        ])
           await db.collection(collection).deleteMany({ restaurant_id: { $in: restaurantIds } });
         await db.collection('staff').deleteMany({ user_id: { $in: ownUserIds } });
         await db.collection('restaurants').deleteMany({ _id: { $in: restaurantIds } });
         await db.collection('user_sessions').deleteMany({ user_id: { $in: ownUserIds } });
         await db.collection('users').deleteMany({ _id: { $in: ownUserIds } });
+        for (const email of signupEmails) await clearTestEmail(environment.inboxUrl, redis, email);
         for (const email of ownEmails) {
           const digest = createHash('sha256').update(email).digest('hex');
           await redis.client.del(`omnidine:throttle:auth:test:login:email:${digest}`);

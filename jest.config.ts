@@ -14,35 +14,15 @@ const config: Config = {
   transform: { '^.+\\.tsx?$': 'ts-jest' },
   cacheDirectory: join(artifactDirectory, 'jest-cache'),
   coverageDirectory: join(artifactDirectory, 'coverage'),
-  projects: [
-    {
-      displayName: 'unit',
-      cacheDirectory: join(artifactDirectory, 'jest-cache', 'unit'),
-      rootDir: '.',
-      testEnvironment: 'node',
-      moduleNameMapper: { '^src/(.*)$': '<rootDir>/src/$1' },
-      transform: { '^.+\\.tsx?$': 'ts-jest' },
-      testMatch: ['<rootDir>/test/unit/**/*.spec.ts'],
-    },
-    {
-      displayName: 'integration',
-      cacheDirectory: join(artifactDirectory, 'jest-cache', 'integration'),
-      rootDir: '.',
-      testEnvironment: 'node',
-      moduleNameMapper: { '^src/(.*)$': '<rootDir>/src/$1' },
-      transform: { '^.+\\.tsx?$': 'ts-jest' },
-      testMatch: ['<rootDir>/test/integration/**/*.spec.ts'],
-    },
-    {
-      displayName: 'e2e',
-      cacheDirectory: join(artifactDirectory, 'jest-cache', 'e2e'),
-      rootDir: '.',
-      testEnvironment: 'node',
-      moduleNameMapper: { '^src/(.*)$': '<rootDir>/src/$1' },
-      transform: { '^.+\\.tsx?$': 'ts-jest' },
-      testMatch: ['<rootDir>/test/e2e/**/*.e2e-spec.ts'],
-    },
-  ],
+  projects: ['unit', 'integration', 'e2e', 'performance'].map((suite) => ({
+    displayName: suite,
+    cacheDirectory: join(artifactDirectory, 'jest-cache', suite),
+    rootDir: '.',
+    testEnvironment: 'node',
+    moduleNameMapper: { '^src/(.*)$': '<rootDir>/src/$1' },
+    transform: { '^.+\\.tsx?$': 'ts-jest' },
+    testMatch: [`<rootDir>/test/${suite}/**/*.${suite === 'e2e' ? 'e2e-spec' : 'spec'}.ts`],
+  })),
 };
 
 export default config;

@@ -1,10 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Schema as MongooseSchema, Types } from 'mongoose';
 import { hasCodePointLength } from 'src/infrastructure/validation/code-point-length';
-import type { ReceiptSnapshot } from '../domain/receipt-snapshot';
 import { PAYMENT_LIMITS, PAYMENT_METHOD, PAYMENT_STATUS } from '../payment.constants';
 import type { PaymentMethod, PaymentStatus } from '../payment.constants';
 import { ReceiptSchema } from './receipt.schema';
+import type { ReceiptRecord } from './receipt.schema';
 
 @Schema({
   collection: 'payments',
@@ -97,7 +97,7 @@ export class Payment {
   declare notes: string | null;
 
   @Prop({ type: ReceiptSchema, required: true, immutable: true })
-  declare receipt_snapshot: ReceiptSnapshot;
+  declare receipt_snapshot: ReceiptRecord;
 
   declare created_at: Date;
   declare updated_at: Date;

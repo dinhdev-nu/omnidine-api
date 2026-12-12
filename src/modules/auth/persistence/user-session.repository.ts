@@ -31,14 +31,6 @@ export class UserSessionRepository implements OnModuleInit {
     );
   }
 
-  async findById(id: Types.ObjectId, session?: ClientSession): Promise<UserSessionRecord | null> {
-    return this.sessions
-      .findById(id)
-      .session(session ?? null)
-      .lean<UserSessionRecord>()
-      .exec();
-  }
-
   async findActiveById(
     id: Types.ObjectId,
     userId: Types.ObjectId,

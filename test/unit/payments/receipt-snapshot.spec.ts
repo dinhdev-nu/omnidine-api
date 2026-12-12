@@ -18,18 +18,18 @@ const userId = '664f1a2b3c4d5e6f7a8b9001';
 const itemId = '664f1a2b3c4d5e6f7a8b9702';
 const processedAt = '2026-12-11T13:04:05.000Z';
 
-function receiptInput(): ReceiptSnapshotInput {
+function receiptInput(): ReceiptSnapshotInput<Types.ObjectId> {
   return {
-    paymentId,
+    paymentId: new Types.ObjectId(paymentId),
     paymentNumber: 'PAY-20261211-ABC123',
     order: {
-      id: orderId,
+      id: new Types.ObjectId(orderId),
       orderNumber: 'ORD-20261211-ABC123',
       orderType: 'dine_in',
       table: { table_number: 'T-01', name: 'Window' },
       items: [
         {
-          id: itemId,
+          id: new Types.ObjectId(itemId),
           itemName: 'Phở bò',
           unitPrice: 40000,
           quantity: 2,
@@ -38,7 +38,7 @@ function receiptInput(): ReceiptSnapshotInput {
           status: 'served',
         },
         {
-          id: '664f1a2b3c4d5e6f7a8b9703',
+          id: new Types.ObjectId('664f1a2b3c4d5e6f7a8b9703'),
           itemName: 'Cancelled tea',
           unitPrice: 10000,
           quantity: 1,
@@ -58,13 +58,13 @@ function receiptInput(): ReceiptSnapshotInput {
       totalAmount: 82800,
     },
     restaurant: {
-      id: restaurantId,
+      id: new Types.ObjectId(restaurantId),
       name: 'Original restaurant',
       address: '12 Original Street',
       city: 'Ho Chi Minh',
       phone: '0901234567',
     },
-    processedBy: { userId, fullName: 'Original cashier' },
+    processedBy: { userId: new Types.ObjectId(userId), fullName: 'Original cashier' },
     method: 'cash',
     amount: 82800,
     cashTendered: 100000,
@@ -74,11 +74,11 @@ function receiptInput(): ReceiptSnapshotInput {
   };
 }
 
-function paymentRecord(input: ReceiptSnapshotInput = receiptInput()): PaymentRecord {
+function paymentRecord(input = receiptInput()): PaymentRecord {
   return {
-    _id: new Types.ObjectId(paymentId),
-    restaurant_id: new Types.ObjectId(restaurantId),
-    order_id: new Types.ObjectId(orderId),
+    _id: input.paymentId,
+    restaurant_id: input.restaurant.id,
+    order_id: input.order.id,
     payment_number: input.paymentNumber,
     amount: input.amount,
     method: input.method,
@@ -88,7 +88,7 @@ function paymentRecord(input: ReceiptSnapshotInput = receiptInput()): PaymentRec
     reference_number: input.referenceNumber,
     idempotency_key: '78db267b-b070-4dc8-bf6a-df59ce9c1c5a',
     request_fingerprint: 'a'.repeat(64),
-    processed_by_user_id: new Types.ObjectId(userId),
+    processed_by_user_id: input.processedBy.userId,
     processed_at: new Date(input.processedAt.getTime()),
     notes: null,
     receipt_snapshot: buildReceiptSnapshot(input),
@@ -100,16 +100,13 @@ function paymentRecord(input: ReceiptSnapshotInput = receiptInput()): PaymentRec
 describe('Frozen payment receipts', () => {
   it('copies settled order and identity snapshots, retaining only served chargeable lines', () => {
     const input = receiptInput();
-    input.paymentId = paymentId.toUpperCase();
-    input.restaurant.id = restaurantId.toUpperCase();
-    input.processedBy.userId = userId.toUpperCase();
     const receipt = buildReceiptSnapshot(input);
 
     expect(receipt).toMatchObject({
-      payment_id: paymentId,
+      payment_id: input.paymentId,
       payment_number: input.paymentNumber,
-      order_id: orderId,
-      restaurant: { id: restaurantId, name: 'Original restaurant' },
+      order_id: input.order.id,
+      restaurant: { id: input.restaurant.id, name: 'Original restaurant' },
       table: { table_number: 'T-01', name: 'Window' },
       subtotal: 80000,
       discount_type: 'percent',
@@ -125,11 +122,11 @@ describe('Frozen payment receipts', () => {
       amount: 82800,
       cash_tendered: 100000,
       change_amount: 17200,
-      processed_by: { user_id: userId, full_name: 'Original cashier' },
+      processed_by: { user_id: input.processedBy.userId, full_name: 'Original cashier' },
     });
     expect(receipt.items).toEqual([
       {
-        order_item_id: itemId,
+        order_item_id: input.order.items[0].id,
         item_name: 'Phở bò',
         unit_price: 40000,
         quantity: 2,
@@ -174,7 +171,14 @@ describe('Frozen payment receipts', () => {
       processed_by_user_id: userId,
       currency: 'VND',
       processed_at: processedAt,
-      receipt: { payment_id: paymentId, processed_at: processedAt },
+      receipt: {
+        payment_id: paymentId,
+        order_id: orderId,
+        restaurant: { id: restaurantId },
+        items: [{ order_item_id: itemId }],
+        processed_by: { user_id: userId },
+        processed_at: processedAt,
+      },
       created_at: processedAt,
       updated_at: processedAt,
     });

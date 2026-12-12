@@ -160,7 +160,7 @@ describe('Health service: TC-OPS-02', () => {
   );
 });
 
-// The public metadata is consumed here without importing the legacy auth module.
+// Exercise the public metadata independently of the account/session guard.
 class RequirePublicGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 

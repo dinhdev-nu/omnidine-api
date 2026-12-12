@@ -1,4 +1,3 @@
-import { Types } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import { record, string } from './auth-test-app';
 import type { AuthHttpResult } from './auth-test-app';
@@ -41,6 +40,8 @@ export function bankInput(
   };
 }
 
+type PaymentScope = Pick<OrderScenario, 'owner' | 'restaurantId'>;
+
 export interface PaymentTestApp extends OrderTestApp {
   ready(
     scenario: OrderScenario,
@@ -48,12 +49,12 @@ export interface PaymentTestApp extends OrderTestApp {
     input?: Record<string, unknown>,
   ): Promise<Record<string, unknown>>;
   serve(
-    scenario: OrderScenario,
+    scenario: PaymentScope,
     order: Record<string, unknown>,
     actor?: TenantActor,
   ): Promise<Record<string, unknown>>;
   checkout(
-    scenario: OrderScenario,
+    scenario: PaymentScope,
     order: Record<string, unknown>,
     input?: Record<string, unknown>,
     actor?: TenantActor,
@@ -62,9 +63,8 @@ export interface PaymentTestApp extends OrderTestApp {
 
 export async function paymentTestApp(): Promise<PaymentTestApp> {
   const state = await orderTestApp();
-  const ownRestaurants: Types.ObjectId[] = [];
   async function serve(
-    scenario: OrderScenario,
+    scenario: PaymentScope,
     order: Record<string, unknown>,
     actor = scenario.owner,
   ): Promise<Record<string, unknown>> {
@@ -85,11 +85,6 @@ export async function paymentTestApp(): Promise<PaymentTestApp> {
   }
   return {
     ...state,
-    async scenario(input = {}) {
-      const scenario = await state.scenario(input);
-      ownRestaurants.push(new Types.ObjectId(scenario.restaurantId));
-      return scenario;
-    },
     serve,
     async ready(scenario, type = 'dine_in', input = {}) {
       const result = await state.pos(scenario, {
@@ -106,14 +101,5 @@ export async function paymentTestApp(): Promise<PaymentTestApp> {
         input,
         { token: actor.token },
       ),
-    async close() {
-      try {
-        await state.db
-          .collection('payments')
-          .deleteMany({ restaurant_id: { $in: ownRestaurants } });
-      } finally {
-        await state.close();
-      }
-    },
   };
 }

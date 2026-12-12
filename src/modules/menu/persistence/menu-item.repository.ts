@@ -218,16 +218,21 @@ export class MenuItemRepository implements OnModuleInit {
       .exec();
   }
 
-  async findByIdsInRestaurant(
+  // The saleable query is already scoped. Only look up missing IDs to distinguish an
+  // unavailable item from a reference outside this restaurant.
+  async findOrderItemsInRestaurant(
     restaurantId: Types.ObjectId,
     ids: readonly Types.ObjectId[],
     session: ClientSession,
-  ): Promise<MenuItemRecord[]> {
-    return this.items
-      .find({ restaurant_id: restaurantId, _id: { $in: ids } })
+  ): Promise<MenuItemRecord[] | null> {
+    const saleable = await this.findSaleableByIds(restaurantId, ids, session);
+    const expected = new Set(ids.map((id) => id.toHexString())).size;
+    if (saleable.length === expected) return saleable;
+    const scoped = await this.items
+      .countDocuments({ restaurant_id: restaurantId, _id: { $in: ids } })
       .session(session)
-      .lean<MenuItemRecord[]>()
       .exec();
+    return scoped === expected ? saleable : null;
   }
 
   private saleablePipeline(

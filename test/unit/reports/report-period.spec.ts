@@ -1,6 +1,10 @@
 import { reportPeriod } from 'src/modules/reports/domain/report-period';
 
-describe('Daily report business period', () => {
+describe('Business day for orders, payments and daily reports', () => {
+  it('leaves optional list filters unbounded when the date is omitted', () => {
+    expect(reportPeriod(undefined)).toBeUndefined();
+  });
+
   it.each([
     ['2026-12-11', '2026-12-10T17:00:00.000Z', '2026-12-11T17:00:00.000Z'],
     ['2024-02-29', '2024-02-28T17:00:00.000Z', '2024-02-29T17:00:00.000Z'],

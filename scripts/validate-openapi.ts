@@ -3,6 +3,26 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
+// SRS §2 numbers the functional requirements consecutively within each feature.
+const FEATURE_COUNTS = {
+  AUTH: 4,
+  REST: 4,
+  STAFF: 2,
+  MENU: 2,
+  TABLE: 2,
+  ORDER: 6,
+  PAY: 2,
+  REPORT: 1,
+  ADMIN: 3,
+  MEDIA: 1,
+  FE: 3,
+};
+const FUNCTIONAL_REQUIREMENTS = new Set(
+  Object.entries(FEATURE_COUNTS).flatMap(([feature, count]) =>
+    Array.from({ length: count }, (_, index) => `FR-${feature}-0${index + 1}`),
+  ),
+);
+const ROLES = new Set(['public', 'cookie', 'self', 'recipient', 'owner', 'staff', 'admin']);
 const SUCCESS_FIELDS = ['success', 'statusCode', 'message', 'data', 'correlationId', 'timestamp'];
 const ERROR_FIELDS = [
   'success',
@@ -155,6 +175,65 @@ function checkSecurity(
   }
 }
 
+function checkParameters(
+  document: unknown,
+  path: string,
+  item: Record<string, unknown>,
+  operation: Record<string, unknown>,
+): void {
+  const required = new Set(Array.from(path.matchAll(/\{([^{}]+)\}/gu), (match) => match[1]));
+  const declared = new Set<string>();
+  // An operation can override a shared path parameter, but cannot remove it.
+  for (const parameters of [item.parameters ?? [], operation.parameters ?? []]) {
+    ensure(Array.isArray(parameters), `${path}: expected a parameter array.`);
+    const seen = new Set<string>();
+    for (const value of parameters) {
+      const parameter = resolved(document, value, 'Parameter');
+      const { name, in: location } = parameter;
+      ensure(typeof name === 'string' && typeof location === 'string', 'Invalid parameter.');
+      const key = `${location}:${name}`;
+      ensure(!seen.has(key), `${path}: duplicate parameter ${key}.`);
+      seen.add(key);
+      resolved(document, parameter.schema, 'Parameter schema');
+      if (location === 'path') {
+        ensure(
+          required.has(name) && parameter.required === true,
+          `${path}: invalid path parameter ${name}.`,
+        );
+        declared.add(name);
+      }
+    }
+  }
+  for (const name of required) {
+    ensure(declared.has(name), `${path}: missing path parameter ${name}.`);
+  }
+}
+
+function checkRoles(roles: unknown, security: unknown, path: string): void {
+  ensure(
+    strings(roles) && roles.length > 0 && roles.every((role) => ROLES.has(role)),
+    `${path}: invalid x-roles.`,
+  );
+  ensure(Array.isArray(security), 'Operation security must be an array.');
+  if (roles.includes('public')) {
+    ensure(roles.length === 1 && security.length === 0, `${path}: invalid public security.`);
+  } else if (roles.includes('cookie')) {
+    ensure(
+      roles.length === 1 &&
+        security.some((entry: unknown) => isRecord(entry) && Object.hasOwn(entry, 'RefreshCookie')),
+      `${path}: expected RefreshCookie.`,
+    );
+  } else {
+    ensure(
+      security.length === 1 &&
+        isRecord(security[0]) &&
+        Object.keys(security[0]).length === 1 &&
+        Object.hasOwn(security[0], 'BearerAuth'),
+      `${path}: expected BearerAuth.`,
+    );
+  }
+}
+
 function checkResponse(
   document: unknown,
   responseValue: unknown,
@@ -283,10 +362,12 @@ export function validateOpenApiDocument(input: unknown): OpenApiInvariantResult 
   checkReferences(document);
 
   const operationIds = new Set<string>();
+  const untraced = new Set(FUNCTIONAL_REQUIREMENTS);
   for (const [path, item] of Object.entries(paths)) {
     ensure(path.startsWith('/'), 'API paths must start with a slash.');
     let pathOperations = 0;
-    for (const [method, value] of Object.entries(record(item, 'Path item'))) {
+    const pathItem = record(item, 'Path item');
+    for (const [method, value] of Object.entries(pathItem)) {
       if (!HTTP_METHODS.has(method)) continue;
       pathOperations += 1;
       const operation = record(value, 'Operation');
@@ -300,6 +381,15 @@ export function validateOpenApiDocument(input: unknown): OpenApiInvariantResult 
         strings(operation['x-requirements']) && operation['x-requirements'].length > 0,
         'Every operation needs nonempty requirement traceability.',
       );
+      for (const id of operation['x-requirements']) {
+        ensure(
+          FUNCTIONAL_REQUIREMENTS.has(id) || /^NFR-0[1-5]$/u.test(id),
+          `${path}: unknown SRS requirement ${id}.`,
+        );
+        untraced.delete(id);
+      }
+      checkParameters(document, path, pathItem, operation);
+      checkRoles(operation['x-roles'], operation.security ?? document.security, path);
       checkSecurity(
         operation.security ?? document.security,
         schemes,
@@ -318,6 +408,7 @@ export function validateOpenApiDocument(input: unknown): OpenApiInvariantResult 
     }
     ensure(pathOperations > 0, 'Every API path must contain an HTTP operation.');
   }
+  ensure(untraced.size === 0, `Untraced SRS requirements: ${[...untraced].join(', ')}.`);
   for (const path of ['/health', '/health/ready']) {
     const operation = record(record(paths[path], 'Probe path').get, 'Probe GET');
     ensure(

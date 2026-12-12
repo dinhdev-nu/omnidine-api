@@ -1,4 +1,5 @@
 import { Schema } from 'mongoose';
+import type { Types } from 'mongoose';
 import { APP_CURRENCY } from 'src/config/business.constants';
 import { hasCodePointLength } from 'src/infrastructure/validation/code-point-length';
 import { rateUnits } from 'src/modules/orders/domain/order-totals';
@@ -12,8 +13,10 @@ import {
 import type { ReceiptSnapshot } from '../domain/receipt-snapshot';
 import { PAYMENT_LIMITS, PAYMENT_METHOD } from '../payment.constants';
 
+export type ReceiptRecord = ReceiptSnapshot<Types.ObjectId>;
+
 const embedded = { _id: false, strict: 'throw', versionKey: false } as const;
-const objectId = { type: String, required: true, match: /^[a-f\d]{24}$/iu };
+const objectId = { type: Schema.Types.ObjectId, required: true };
 const money = {
   type: Number,
   required: true,
@@ -29,7 +32,7 @@ const rate = {
     typeof value === 'number' && rateUnits(value) !== undefined,
 };
 
-const receiptRestaurantSchema = new Schema<ReceiptSnapshot['restaurant']>(
+const receiptRestaurantSchema = new Schema<ReceiptRecord['restaurant']>(
   {
     id: objectId,
     name: {
@@ -56,7 +59,7 @@ const receiptRestaurantSchema = new Schema<ReceiptSnapshot['restaurant']>(
   embedded,
 );
 
-const receiptTableSchema = new Schema<NonNullable<ReceiptSnapshot['table']>>(
+const receiptTableSchema = new Schema<NonNullable<ReceiptRecord['table']>>(
   {
     table_number: {
       type: String,
@@ -72,7 +75,7 @@ const receiptTableSchema = new Schema<NonNullable<ReceiptSnapshot['table']>>(
   embedded,
 );
 
-const receiptLineSchema = new Schema<ReceiptSnapshot['items'][number]>(
+const receiptLineSchema = new Schema<ReceiptRecord['items'][number]>(
   {
     order_item_id: objectId,
     item_name: {
@@ -93,7 +96,7 @@ const receiptLineSchema = new Schema<ReceiptSnapshot['items'][number]>(
   embedded,
 );
 
-const receiptProcessorSchema = new Schema<ReceiptSnapshot['processed_by']>(
+const receiptProcessorSchema = new Schema<ReceiptRecord['processed_by']>(
   {
     user_id: objectId,
     full_name: {
@@ -105,7 +108,7 @@ const receiptProcessorSchema = new Schema<ReceiptSnapshot['processed_by']>(
   embedded,
 );
 
-export const ReceiptSchema = new Schema<ReceiptSnapshot>(
+export const ReceiptSchema = new Schema<ReceiptRecord>(
   {
     payment_id: objectId,
     payment_number: { type: String, required: true, maxlength: 40 },

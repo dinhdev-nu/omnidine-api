@@ -4,7 +4,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AppConfigService } from 'src/config/config.service';
 import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
-import { AUTH_POLICY } from './auth.constants';
 import type { AuthTokenClaims } from './types/auth.types';
 
 export function hashRefreshToken(token: string): string {
@@ -71,14 +70,7 @@ export class AuthTokenService {
   ): { accessToken: string; refreshToken: string; accessExpiresIn: number } {
     const now = Math.floor(Date.now() / 1000);
     const expiry = Math.floor(expiresAt.getTime() / 1000);
-    const ttl = /^([1-9]\d*)(ms|s|m|h|d)$/u.exec(this.config.jwt.accessTtl);
-    const unit = ttl?.[2];
-    const multiplier =
-      unit === 'ms' ? 0.001 : unit === 's' ? 1 : unit === 'm' ? 60 : unit === 'h' ? 3600 : 86400;
-    const configuredAge = ttl
-      ? Math.floor(Number(ttl[1]) * multiplier)
-      : AUTH_POLICY.accessMaxAgeSeconds;
-    const accessExpiresIn = Math.min(configuredAge, AUTH_POLICY.accessMaxAgeSeconds, expiry - now);
+    const accessExpiresIn = Math.min(this.config.jwt.accessTtlSeconds, expiry - now);
     if (accessExpiresIn < 1)
       throw new ApiException(401, ERROR_CODES.UNAUTHORIZED, 'Session has expired.');
     const common = { sub: userId, sid: sessionId, iat: now };

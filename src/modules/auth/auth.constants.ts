@@ -1,6 +1,5 @@
 export const AUTH_POLICY = {
   bcryptCost: 12,
-  accessMaxAgeSeconds: 900,
   sessionAgeSeconds: 86_400,
   rememberSessionAgeSeconds: 604_800,
   otpAgeSeconds: 300,

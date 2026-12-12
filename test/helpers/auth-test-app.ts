@@ -1,8 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Server } from 'node:http';
-import { randomUUID, createHash } from 'node:crypto';
-import { setTimeout } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
 import type { Connection } from 'mongoose';
 import { loadLocalEnvironment } from '../../scripts/local-environment';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
@@ -30,6 +29,9 @@ import { CorrelationIdMiddleware } from 'src/infrastructure/http/middleware/corr
 import { createValidationPipe } from 'src/infrastructure/http/pipes/strict-validation.pipe';
 import { Controller, Get } from '@nestjs/common';
 import { SystemRoles } from 'src/modules/auth/decorators/system-roles.decorator';
+import { clearTestEmail, deliveredOtp } from './test-inbox';
+import { checkExchange } from './openapi-contract';
+import { clearLoopbackQuotas } from './test-ip-quotas';
 
 @Controller('auth-test')
 class AuthTestController {
@@ -123,15 +125,6 @@ export async function authTestApp(): Promise<AuthTestApp> {
   await db.model(UserSession.name).createIndexes();
   const ownEmails: string[] = [];
   const passwordHash = await hash('Password 123!', AUTH_POLICY.bcryptCost);
-  const findMail = async (email: string): Promise<string[]> => {
-    const response = await fetch(
-      `${environment.inboxUrl}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`,
-      { signal: AbortSignal.timeout(3000) },
-    );
-    const result = record(await response.json());
-    if (!Array.isArray(result.messages)) throw new Error('Expected inbox messages');
-    return result.messages.map((message: unknown) => string(record(message).ID));
-  };
   return {
     app,
     db,
@@ -145,8 +138,9 @@ export async function authTestApp(): Promise<AuthTestApp> {
         typeof body.email === 'string'
       )
         ownEmails.push(body.email.trim().toLowerCase());
+      const method = options.method ?? (body === undefined ? 'GET' : 'POST');
       const response = await fetch(url + path, {
-        method: options.method ?? (body === undefined ? 'GET' : 'POST'),
+        method,
         headers: {
           Connection: 'close',
           'Content-Type': 'application/json',
@@ -161,6 +155,7 @@ export async function authTestApp(): Promise<AuthTestApp> {
         signal: AbortSignal.timeout(15_000),
       });
       const parsed = record(await response.json());
+      checkExchange(method, path, body, response, parsed);
       return {
         status: response.status,
         body: parsed,
@@ -182,30 +177,9 @@ export async function authTestApp(): Promise<AuthTestApp> {
     },
     async otp(email) {
       ownEmails.push(email);
-      const deadline = Date.now() + 10_000;
-      while (Date.now() < deadline) {
-        const ids = await findMail(email);
-        const id = ids[0];
-        if (id) {
-          const response = await fetch(`${environment.inboxUrl}/api/v1/message/${id}`, {
-            signal: AbortSignal.timeout(3000),
-          });
-          const mail = record(await response.json());
-          const html = string(mail.HTML);
-          const match = /\b(\d{6})\b/u.exec(html);
-          if (match?.[1]) return match[1];
-        }
-        await setTimeout(30);
-      }
-      throw new Error('Auth email delivery deadline exceeded');
+      return deliveredOtp(environment.inboxUrl, email);
     },
-    async clearIpQuotas() {
-      // The suite is serialized and deletes only its loopback technical counters, never a DB/keyspace.
-      for (const name of ['global', 'auth-send', 'auth-login']) {
-        const key = `omnidine:throttle:${name}:${createHash('sha256').update(`${name}:ip:127.0.0.1`).digest('hex')}`;
-        await redis.client.del(key, `${key}:block`);
-      }
-    },
+    clearIpQuotas: () => clearLoopbackQuotas(redis),
     async close() {
       try {
         const users = await db
@@ -215,34 +189,8 @@ export async function authTestApp(): Promise<AuthTestApp> {
         const ids = users.map((user) => user._id);
         await db.collection('user_sessions').deleteMany({ user_id: { $in: ids } });
         await db.collection('users').deleteMany({ _id: { $in: ids } });
-        for (const email of new Set(ownEmails)) {
-          const ids = await findMail(email);
-          if (ids.length)
-            await fetch(`${environment.inboxUrl}/api/v1/messages`, {
-              method: 'DELETE',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ IDs: ids }),
-              signal: AbortSignal.timeout(3000),
-            });
-          const digest = createHash('sha256').update(email).digest('hex');
-          for (const purpose of ['email_verification', 'password_reset']) {
-            const prefix = `omnidine:test:auth:${purpose}:`;
-            const challengeId = await redis.client.get(`${prefix}current:${digest}`);
-            if (challengeId) {
-              const raw = await redis.client.get(`${prefix}challenge:${challengeId}`);
-              if (raw) {
-                const key = record(JSON.parse(raw)).sessionKey;
-                if (typeof key === 'string') await redis.client.del(key);
-              }
-              await redis.client.del(`${prefix}challenge:${challengeId}`);
-            }
-            await redis.client.del(`${prefix}current:${digest}`, `${prefix}cooldown:${digest}`);
-          }
-          await redis.client.del(
-            `omnidine:throttle:auth:test:send:email:${digest}`,
-            `omnidine:throttle:auth:test:login:email:${digest}`,
-          );
-        }
+        for (const email of new Set(ownEmails))
+          await clearTestEmail(environment.inboxUrl, redis, email);
       } finally {
         await app.close();
       }

@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { NoBody } from 'src/infrastructure/http/decorators/no-body.decorator';
 import { NoQueryGuard } from 'src/infrastructure/http/guards/no-query.guard';
 import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { CurrentActor } from 'src/modules/auth/decorators/current-actor.decorator';
@@ -71,6 +72,7 @@ export class MenuController {
   }
 
   @Delete('categories/:categoryId')
+  @NoBody()
   @RestaurantCapabilities('menu:manage')
   @UseGuards(NoQueryGuard)
   deleteCategory(
@@ -123,6 +125,7 @@ export class MenuController {
   }
 
   @Delete('items/:itemId')
+  @NoBody()
   @RestaurantCapabilities('menu:manage')
   @UseGuards(NoQueryGuard)
   archiveItem(

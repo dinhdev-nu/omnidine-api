@@ -1,8 +1,10 @@
-## Môi trường local/demo/test — B1
+# OmniDine API
 
-Đặc tả MVP và cấu trúc đích nằm trong [bộ tài liệu hệ thống](../docs/README.md).
+NestJS modular monolith cho SaaS nhiều nhà hàng. [OpenAPI 1.0.0](src/infrastructure/http/openapi.yaml) đi cùng repo. [Tài liệu hệ thống](../docs/README.md) nằm cạnh hai repo BE và FE trong workspace.
 
-Dùng Node.js 22.20.0, pnpm 10.10.0 và Docker Desktop chạy Linux containers. Cài theo lockfile; local không cần SendGrid/Cloudinary. Giữ nguyên `.env` đang có. `env:setup` tạo hai profile với secret ngẫu nhiên ngoài repository và từ chối ghi đè file đã tồn tại.
+## Khởi tạo local
+
+Dùng Node.js 22.20.0, pnpm 10.10.0 và Docker Desktop chạy Linux containers. Cài theo lockfile. Môi trường local dùng Mailpit và tắt upload mặc định. Giữ nguyên `.env` đang có. `env:setup` tạo hai profile với secret ngẫu nhiên ngoài repository và từ chối ghi đè file đã tồn tại.
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -10,15 +12,11 @@ $localEnvDir = Join-Path $env:USERPROFILE '.codex/environments/omnidine'
 pnpm env:setup --output-dir $localEnvDir
 pnpm env:up
 pnpm env:init --profile demo --env-file "$localEnvDir/demo.env"
-pnpm env:init --profile test --env-file "$localEnvDir/test.env"
 pnpm env:indexes --profile demo --env-file "$localEnvDir/demo.env"
-pnpm env:indexes --profile test --env-file "$localEnvDir/test.env"
 pnpm env:check --profile demo --env-file "$localEnvDir/demo.env"
-pnpm env:check --profile test --env-file "$localEnvDir/test.env"
-pnpm env:start --profile demo --env-file "$localEnvDir/demo.env"
 ```
 
-API demo: `http://localhost:3000`, Swagger `/api-docs`, liveness `/health`, readiness `/health/ready`. Hai probe trả JSON raw `{status,timestamp}`; readiness kiểm Mongo replica set writable và Redis trong một giây, lỗi trả 503. Lệnh local bắt buộc inbox email và tắt upload, chọn env file tường minh và không fallback `.env`. Log, cache kiểm thử và upload local nằm trong Codex ngoài repository.
+`pnpm env:up` chỉ bật Mongo, Redis và Mailpit của demo. API và worker email chạy cùng tiến trình Node trên máy. Bộ test có lệnh bật/tắt riêng ở phần [Kiểm tra BE](#kiểm-tra-be). Lệnh local dùng file env chỉ định, tắt upload và không đọc dự phòng từ `.env`. API ghi log JSON ra stdout. Cache kiểm thử và file upload tạm nằm ngoài repository.
 
 | Dependency | Demo | Test |
 | --- | --- | --- |
@@ -29,41 +27,109 @@ API demo: `http://localhost:3000`, Swagger `/api-docs`, liveness `/health`, read
 
 Compose chỉ bind loopback, dùng project `omnidine-local` và volume riêng. Init replica set là idempotent, không force/reconfigure cấu hình khác. URI dùng `directConnection=true` để API trên host kết nối replica set trong Compose. Redis/BullMQ demo và test dùng instance riêng.
 
+## Dữ liệu mẫu và chạy API
+
+Có thể bỏ qua seed để đăng ký Owner mới và lấy OTP từ Mailpit. Để tạo bộ mẫu, chạy sau `env:indexes` khi API của profile đã dừng. Nhập hai mật khẩu local khác nhau, mỗi mật khẩu 8–64 ký tự và tối đa 72 byte UTF-8. Đoạn PowerShell này không ghi mật khẩu vào lịch sử lệnh hay file cấu hình.
+
+```powershell
+try {
+  $env:OMNIDINE_ADMIN_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Mật khẩu Admin' -AsSecureString)).Password
+  $env:OMNIDINE_SEED_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Mật khẩu nhóm demo' -AsSecureString)).Password
+  pnpm env:seed --profile demo --env-file "$localEnvDir/demo.env"
+} finally {
+  Remove-Item Env:OMNIDINE_ADMIN_PASSWORD, Env:OMNIDINE_SEED_PASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+| Tài khoản | Dữ liệu và quyền |
+| --- | --- |
+| `admin@omnidine.test` | Admin nền tảng, dùng mật khẩu riêng |
+| `owner-a@omnidine.test` | Sở hữu `demo-a1` và `demo-a2` |
+| `owner-b@omnidine.test` | Sở hữu `demo-b1` |
+| `staff@omnidine.test` | Đã nhận lời ở A1, đang chờ trả lời ở B1 |
+| `pending@omnidine.test`, `locked@omnidine.test` | Chưa xác minh và bị khóa, lần lượt |
+
+Mỗi nhà hàng có menu và bàn QR riêng. A1 có món X giá 50.000đ, Y giá 30.000đ, hai bàn T1/T2 rảnh và hai đơn mang đi đã xác nhận, chưa thu tiền. Có thể dùng POS để xử lý món đến `served`, checkout rồi mở báo cáo ngày theo giờ Việt Nam.
+
+Seed ghi trong một transaction và dừng khi trùng dữ liệu. Nếu chỉ cần Admin, dùng `pnpm env:admin --profile demo --env-file "$localEnvDir/demo.env"` với biến `OMNIDINE_ADMIN_PASSWORD`. Seed có thể dùng lại Admin này khi trạng thái, quyền và mật khẩu khớp. Cả hai lệnh đều không nâng quyền hay đổi mật khẩu tài khoản đã có.
+
+### Chạy hằng ngày
+
+Dùng thư mục đã tạo ở bước khởi tạo. Dừng API bằng Ctrl+C rồi chạy `pnpm env:stop` khi dùng xong demo.
+
+```powershell
+$localEnvDir = Join-Path $env:USERPROFILE '.codex/environments/omnidine'
+pnpm env:up
+pnpm env:start --profile demo --env-file "$localEnvDir/demo.env"
+# Trong terminal thứ hai
+Invoke-RestMethod http://localhost:3000/health
+Invoke-RestMethod http://localhost:3000/health/ready
+```
+
+Swagger ở [localhost:3000/api-docs](http://localhost:3000/api-docs). Hai probe trả trực tiếp `{status,timestamp}`. Readiness kiểm Mongo PRIMARY và Redis trong một giây, trả 503 khi lỗi. Dùng Ctrl+C để đóng API, worker và connection. Trên Windows, pnpm có thể trả mã 1 khi Nest phát lại tín hiệu dừng. Kiểm tra sự kiện `application.stopped` trong log để xác nhận quá trình đóng đã hoàn tất. Nếu thiếu sự kiện này hoặc có lỗi timeout, kiểm tra lại log shutdown.
+
+## Kiểm tra BE
+
+Các lệnh sau chạy được khi bộ container test đang tắt.
+
 ```powershell
 pnpm typecheck
 pnpm lint:check
 pnpm format:check
 pnpm test:unit
 pnpm build
+pnpm verify:build
 pnpm validate:openapi
-pnpm test:integration --profile test --env-file "$localEnvDir/test.env"
-pnpm test:e2e --profile test --env-file "$localEnvDir/test.env"
 ```
 
-Jest mặc định chỉ chạy `test/unit`. Integration kiểm HTTP, Mongo transaction, Redis/Lua, tự kết nối lại Redis/queue và SMTP trên dependency test thật; E2E dựng toàn ứng dụng, kiểm probes/auth boundary, body cap, CORS khi parser lỗi, dependency failure/recovery, queue đến inbox và đóng kết nối. Mỗi bài dọn đúng dữ liệu riêng. Test nghiệp vụ theo hợp đồng MVP được bổ sung cùng từng module B3–B8.
+Khi cần integration, E2E hoặc đo tải, bật riêng bộ test. Với volume mới, chạy `env:init` và `env:indexes` một lần trước khi kiểm tra. Cả hai lệnh đều có thể chạy lại.
 
-Reset chỉ dùng sau khi dừng API/worker của profile đó. Script xác thực đúng DB/replica set và Redis instance trước khi xóa DB + Redis DB 0; từ chối production, remote và target khác. Không có lệnh xóa volume hoặc reset `.env` cũ.
+```powershell
+$localEnvDir = Join-Path $env:USERPROFILE '.codex/environments/omnidine'
+try {
+  pnpm env:test:up
+  pnpm env:init --profile test --env-file "$localEnvDir/test.env"
+  pnpm env:indexes --profile test --env-file "$localEnvDir/test.env"
+  pnpm env:check --profile test --env-file "$localEnvDir/test.env"
+  pnpm test:integration --profile test --env-file "$localEnvDir/test.env"
+  pnpm test:e2e --profile test --env-file "$localEnvDir/test.env"
+} finally {
+  pnpm env:test:stop
+}
+```
+
+Chạy tuần tự các suite dùng profile test. Integration so khớp route Nest với OpenAPI, kiểm quyền, status, schema, transaction, replay, lỗi dependency và rollback. E2E BE đi từ đăng ký và xác minh qua Mailpit đến bán POS hoặc QR, thu cash hoặc bank, đối soát receipt, báo cáo và bàn. Bộ này cũng kiểm probe, CORS, giới hạn request và shutdown. Upload dùng provider kiểm thử.
+
+Đo tải riêng khi máy rảnh bằng `pnpm test:performance --profile test --env-file "$localEnvDir/test.env"`. Một Owner và chín Staff dùng chung IP và nhà hàng, thao tác trên mười bàn trong sáu vòng. Test ghi CPU, RAM, mạng và p95 của các nhóm đọc, ghi, checkout với ngưỡng lần lượt 1, 2, 3 giây. Với 101 món, test đo riêng p95 và số byte JSON của `data` trước nén cho POS init và menu công khai. Thời gian tạo đơn cũng được báo riêng trong nhóm ghi. Phần tạo tài khoản, email và ảnh nằm ngoài phép đo.
+
+## Reset và dừng môi trường
+
+Trước khi reset, dừng API và worker của profile đó, giữ Mongo và Redis đang chạy. Nếu bộ test đã tắt, bật lại bằng `pnpm env:test:up` trước khi chạy ví dụ dưới đây. Script xác thực đúng DB, replica set và Redis instance trước khi xóa MongoDB và Redis DB 0. Script từ chối production, remote và target khác.
 
 ```powershell
 pnpm env:reset --profile test --env-file "$localEnvDir/test.env" --confirm omnidine_test
-# Chỉ khi thật sự cần xóa dữ liệu demo:
-pnpm env:reset --profile demo --env-file "$localEnvDir/demo.env" --confirm omnidine_demo
-pnpm env:stop
+pnpm env:indexes --profile test --env-file "$localEnvDir/test.env"
 ```
 
-Schema/index/fixture tăng dần cùng feature. `env:indexes` xác thực đúng DB/replica set demo/test, tạo index của các feature đã triển khai và gỡ đúng index unique `employee_code` của Staff cũ khi định nghĩa khớp. Với Tables, script thay index QR sparse và index số bàn partial cũ bằng unique index theo schema mới, sau khi kiểm tra định nghĩa và dữ liệu; dữ liệu không phù hợp sẽ dừng migration. Với Payments, script giữ hai unique index số thanh toán/idempotency còn đúng, tạo unique theo Order completed và index lịch sử theo `processed_at`, rồi gỡ đúng năm index tra cứu cũ khi định nghĩa khớp. Script không xóa dữ liệu. Chạy sau `env:init` và trước khi khởi động API trên DB đã từng chạy BE cũ. Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật; upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
+Reset xóa toàn bộ dữ liệu của profile được chọn. Với demo, phải chọn đúng `--profile demo`, file `demo.env` và `--confirm omnidine_demo`. Tạo lại index trước khi seed lại. Dùng `pnpm env:stop` cho demo hoặc `pnpm env:test:stop` cho test. Mỗi lệnh dừng đúng ba container của profile và giữ volume.
 
-## Khung BE và kiểm tra — B2
+### Khởi tạo index
+
+`env:indexes` kiểm tra DB và replica set của profile rồi tạo index theo schema của chín collection. Có thể chạy lại lệnh này trên DB đã đúng cấu trúc. Lệnh giữ nguyên dữ liệu, collection và index ngoài schema. Nếu đang dùng volume của BE cũ, hãy dùng môi trường mới hoặc reset đúng profile demo/test khi có thể bỏ toàn bộ dữ liệu trong đó.
+
+Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật. Upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
+
+## Khung BE và hợp đồng tích hợp
 
 `src/config` chứa cấu hình có kiểu và validation khi bootstrap. `src/infrastructure` chứa HTTP/Swagger, logging JSON stdout có redaction, Mongo, Redis, BullMQ, throttle, email, storage và health; hạ tầng không import feature. Helper tiền/policy thuần thuộc `src/modules/orders/domain`; producer/processor/template email thuộc `src/modules/auth/notifications`.
 
 `typecheck` kiểm toàn ứng dụng, tests và scripts với TypeScript strict. Lint/format kiểm toàn bộ `src`, `test` và `scripts`; không có ngoại lệ cho module cũ.
 
-Swagger nạp `src/infrastructure/http/openapi.yaml`, đồng bộ byte với `../docs/openapi.yaml` khi có bộ tài liệu. YAML và template email được đóng gói thành runtime assets khi build. Các feature BE B3–B8 đã được đăng ký; module BE cũ chưa refactor đã được gỡ. Seed hoàn chỉnh và nghiệm thu toàn BE tiếp tục ở B9.
+Swagger nạp `src/infrastructure/http/openapi.yaml`. `validate:openapi` đối chiếu từng byte với `../docs/openapi.yaml` khi có bộ tài liệu. `verify:build` kiểm entry point và bản đóng gói YAML cùng hai template email trong `dist`. Các API nghiệp vụ từ chối body ở GET và các DELETE không khai báo body. DELETE hủy dòng món vẫn cần version và lý do.
 
 JSON tối đa 1 MiB; multipart tối đa 6 MiB, mỗi file tối đa 5 MiB; field/part bị giới hạn theo input của route. JSON quá sâu bị từ chối trước khi transform. Timeout HTTP 10 giây có thể xảy ra sau khi lệnh ghi đã gửi xuống DB; caller phải đối soát theo contract. Redis/queue tự kết nối lại khi dependency phục hồi; startup và lệnh gọi vẫn có deadline hữu hạn. Shutdown hooks đóng HTTP, worker/queue, Redis, Mongo và email; `SHUTDOWN_TIMEOUT_MS` mặc định 10000. `TRUST_PROXY=false` mặc định; chỉ khai báo IP/CIDR proxy tin cậy khi triển khai qua proxy.
 
-CI trong `.github/workflows/ci.yml` chạy frozen install, kiểm tra tĩnh, unit, build/OpenAPI rồi integration/E2E bằng dependency riêng. Log/cache/coverage ở Codex ngoài checkout; build thông thường tạo `dist`, không commit.
+CI Ubuntu chạy frozen install, kiểm tra tĩnh, unit, build/OpenAPI, integration, hành trình HTTP và seed/reset trên dependency riêng. Đo tải chạy local. Lượt FE cần đồng bộ session và cookie, workspace và invitation, các thao tác có version, thanh toán chung theo method, Admin, báo cáo và upload theo resource. Sáu hành trình browser trong Test Plan thuộc lượt FE.
 
 ## Users và Auth
 
@@ -83,7 +149,7 @@ Invoke-RestMethod 'http://localhost:3000/auths/refresh-token' -Method Post -Cont
 
 Schema/index User và Session được khởi tạo trước khi ứng dụng nhận request. Bộ integration Auth chạy HTTP thật với Mongo replica set, Redis/Lua, BullMQ và email inbox; kiểm thêm refresh race, password CAS, account lock và transaction rollback.
 
-## Restaurants, Staff và tenant access — B4
+## Restaurants, Staff và tenant access
 
 User active/verified tạo nhiều nhà hàng; Owner lấy từ session. `/restaurants` là danh sách sở hữu, có filter `archived=exclude|only|all`; `/users/me/restaurants` hợp nhất ownership và membership active đã chấp nhận, phân trang và không trùng. Admin không có quyền tenant nếu thiếu ownership/membership thật.
 
@@ -93,7 +159,7 @@ Owner mời tài khoản đã verified qua `/restaurants/{restaurantId}/staff`. 
 
 Quota ghi private chạy sau auth/tenant access, tách theo actor, nhà hàng và operation; `THROTTLE_PRIVATE_MUTATION_TTL=60000` và `THROTTLE_PRIVATE_MUTATION_LIMIT=120` là mặc định có thể cấu hình. HTTP integration kiểm isolation, consent/version, no-op, archive/open Order, rollback và race trên Mongo replica set thật.
 
-## Menu và Tables — B5
+## Menu và Tables
 
 Owner quản lý category, món và bàn theo tenant. Staff đọc menu/bàn và đổi availability qua endpoint riêng; chỉ Owner đọc món đã archive. Xóa category bị chặn khi còn món chưa archive; tạo/chuyển món và xóa category dùng transaction để giữ tham chiếu hợp lệ. Archive món giữ lịch sử, còn availability chỉ đổi khả năng bán hiện tại.
 
@@ -101,7 +167,7 @@ Bàn có số duy nhất trong nhà hàng và QR UUID v4 duy nhất. PATCH chỉ
 
 Ba API public cung cấp hồ sơ nhà hàng, menu và ngữ cảnh quét QR. Nhà hàng chưa publish hoặc đã archive trả 404; đóng nhận đơn hoặc bị suspended vẫn hiển thị dữ liệu cùng lý do không nhận đơn. Menu public chỉ gồm category active và món chưa archive, giữ món unavailable để hiển thị. Response dùng whitelist và không công khai owner, active Order hoặc thông tin khách. Policy nhận đơn dùng chung phân biệt POS với QR.
 
-## Orders — B6
+## Orders
 
 `POST /restaurants/{restaurantId}/orders` tạo POS confirmed/unpaid; dine-in gắn bàn active/rảnh, takeaway không gửi `table_id`. `POST /public/orders` dùng QR hiện hành để tạo yêu cầu dine-in pending. Server lấy actor, giá món, tên món và rates; mỗi dòng có ID riêng và snapshot. Claim bàn và insert Order nằm trong cùng transaction, có revision Restaurant để tranh chấp với archive.
 
@@ -111,15 +177,15 @@ Giữ nguyên `request_id` UUID v4 và payload khi retry tạo đơn. Request m�
 
 Tiền tính bằng helper Orders duy nhất từ snapshot. Dòng thêm mới lấy giá hiện hành và giữ tax/service rates của Order; giảm quantity hoặc hủy món làm discount cũ không hợp lệ sẽ rollback, không tự clamp/xóa discount. Hủy cả Order giữ items/totals và release đúng `active_order_id` trong transaction; sai pointer trả conflict và giữ toàn bộ dữ liệu. Đóng nhận đơn, ẩn menu hoặc suspend không cản xử lý phần đã nhận; suspend và catalog không còn bán chặn tăng khối lượng.
 
-## Payments — B7
+## Payments
 
 Owner và Staff đã chấp nhận lời mời thu tiền qua `POST /restaurants/{restaurantId}/orders/{orderId}/payments`. Order phải confirmed/unpaid, tổng dương và mọi món chưa hủy đã served. Gửi `idempotency_key` UUID v4, `expected_version`, `expected_total` và đúng nhánh: cash dùng `cash_tendered`; banking_transfer dùng `reference_number` và `confirmed_received=true`. Chuyển khoản là xác nhận thủ công. Server kiểm lại tiền từ snapshot Order và tính tiền thừa.
 
-Insert Payment completed cùng receipt, chuyển Order sang completed/paid và trả đúng bàn dine-in chạy trong một transaction. Takeaway không thao tác bàn. Unique index chặn thu trùng Order. Receipt lưu bất biến thông tin nhà hàng/người thu tại thời điểm checkout, snapshot bàn/món của Order và toàn bộ số tiền; không dựng lại từ hồ sơ/menu hiện tại. Hai API `GET /restaurants/{restaurantId}/payments` và `GET /restaurants/{restaurantId}/payments/{paymentId}` trả Payment kèm receipt. Lịch sử lọc ngày theo `processed_at` tại Asia/Ho_Chi_Minh.
+Insert Payment completed cùng receipt, chuyển Order sang completed/paid và trả đúng bàn dine-in chạy trong một transaction. Takeaway không thao tác bàn. Unique index chặn thu trùng Order. Receipt lưu bất biến thông tin nhà hàng/người thu tại thời điểm checkout, snapshot bàn/món của Order và toàn bộ số tiền. MongoDB lưu các ID trong receipt bằng `ObjectId`. Mapper chuyển các ID thành chuỗi khi trả HTTP. Hai API `GET /restaurants/{restaurantId}/payments` và `GET /restaurants/{restaurantId}/payments/{paymentId}` trả Payment kèm receipt. Lịch sử lọc ngày theo `processed_at` tại Asia/Ho_Chi_Minh.
 
 Checkout mới trả 201; retry cùng key/actor/payload trả 200 với `idempotent=true`. Giữ key khi mất response hoặc gặp `503 RESULT_UNKNOWN` để đối soát. Replay kiểm quyền hiện tại và luôn trả `table=null`, tránh tác động lượt bàn mới. Owner vẫn đọc/replay lịch sử nhà hàng đã archive; Staff không còn quyền tại nhà hàng archived. Đóng nhận đơn, ẩn nhà hàng hoặc suspend không cản thu Order đã phục vụ. Integration kiểm tiền, quyền, strict DTO, snapshot, rollback, các tranh chấp key/Order, callback retry và phục hồi sau commit.
 
-## POS, Reports, Admin và Media — B8
+## POS, Reports, Admin và Media
 
 `GET /restaurants/{slug}/pos/init` dành cho Owner hoặc Staff active đã chấp nhận lời mời, tại nhà hàng chưa archive. API trả role/capabilities, receiving, category active, món chưa archive trong category active và bàn active; giữ món unavailable để hiển thị, không cắt ngầm danh sách. Publication không chặn POS; đóng nhận đơn/suspend vẫn đọc được init cùng lý do không nhận đơn.
 

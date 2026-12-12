@@ -24,16 +24,16 @@ import { MediaService } from './media.service';
 @Controller('restaurants/:restaurantId')
 @RestaurantCapabilities('restaurant:manage', 'operations:access')
 @UseGuards(NoQueryGuard)
+@UseInterceptors(BoundedMultipartInterceptor)
 export class MediaController {
   constructor(private readonly media: MediaService) {}
 
   @Post('image')
   @HttpCode(200)
-  @UseInterceptors(BoundedMultipartInterceptor('file'))
   uploadRestaurant(
     @CurrentActor() actor: AuthActor,
     @Param('restaurantId', ObjectIdPipe) restaurantId: Types.ObjectId,
-    @UploadedFile() file: Express.Multer.File | undefined,
+    @UploadedFile() file: Express.Multer.File,
     @Req() request: HttpRequest,
   ): Promise<RestaurantResponse> {
     return this.media.uploadRestaurant(actor, restaurantId, file, request.correlationId);
@@ -41,12 +41,11 @@ export class MediaController {
 
   @Post('menu/items/:itemId/image')
   @HttpCode(200)
-  @UseInterceptors(BoundedMultipartInterceptor('file'))
   uploadMenuItem(
     @CurrentActor() actor: AuthActor,
     @Param('restaurantId', ObjectIdPipe) restaurantId: Types.ObjectId,
     @Param('itemId', ObjectIdPipe) itemId: Types.ObjectId,
-    @UploadedFile() file: Express.Multer.File | undefined,
+    @UploadedFile() file: Express.Multer.File,
     @Req() request: HttpRequest,
   ): Promise<MenuItemResponse> {
     return this.media.uploadMenuItem(actor, restaurantId, itemId, file, request.correlationId);

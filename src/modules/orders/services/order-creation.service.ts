@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { ClientSession } from 'mongoose';
-import { randomBytes } from 'node:crypto';
-import { APP_CURRENCY, BUSINESS_TIMEZONE } from 'src/config/business.constants';
+import { APP_CURRENCY } from 'src/config/business.constants';
 import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
 import { MongoTransactionService } from 'src/infrastructure/mongo/mongo-transaction.service';
@@ -25,6 +24,7 @@ import type {
   OrderResponse,
   PublicOrderAcknowledgmentResponse,
 } from '../mappers/order-response.mapper';
+import { orderNumber } from '../order-number';
 import { OrderRepository } from '../persistence/order.repository';
 import type { OrderInsert } from '../persistence/order.repository';
 import type { OrderItem } from '../persistence/order-item.schema';
@@ -38,22 +38,6 @@ export interface PosCreateResponse {
 export interface QrCreateResponse {
   acknowledgment: PublicOrderAcknowledgmentResponse;
   idempotent: boolean;
-}
-
-const orderDate = new Intl.DateTimeFormat('en', {
-  timeZone: BUSINESS_TIMEZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
-function orderNumber(now: Date): string {
-  const parts = orderDate.formatToParts(now);
-  const year = parts.find((part) => part.type === 'year')?.value;
-  const month = parts.find((part) => part.type === 'month')?.value;
-  const day = parts.find((part) => part.type === 'day')?.value;
-  if (!year || !month || !day) throw new Error('The business date is unavailable.');
-  return `ORD-${year}${month}${day}-${randomBytes(5).toString('hex').toUpperCase()}`;
 }
 
 function conflict(reason: string): ApiException {
@@ -113,14 +97,19 @@ export class OrderCreationService {
       customerPhone: dto.customer_phone,
     });
     const requestId = dto.request_id.toLowerCase();
-    const replay = async (session?: ClientSession): Promise<PosCreateResponse | null> => {
+    const replay = async (session?: ClientSession) => {
       // Current authorization is required even when a committed Order is already terminal.
-      await this.access.resolve(actor, restaurantId, ['orders:read'], session);
+      const { restaurant } = await this.access.resolveWithRestaurant(
+        actor,
+        restaurantId,
+        ['orders:read'],
+        session,
+      );
       const order = await this.orders.findByRequestInRestaurant(restaurantId, requestId, session);
-      if (!order) return null;
+      if (!order) return { restaurant, response: null };
       if (order.source !== 'pos' || order.request_fingerprint !== fingerprint)
         throw conflict('IDEMPOTENCY_KEY_REUSED');
-      return { order: toOrderResponse(order), idempotent: true };
+      return { restaurant, response: { order: toOrderResponse(order), idempotent: true } };
     };
     return this.creationRetry(
       async () => {
@@ -129,10 +118,8 @@ export class OrderCreationService {
         const number = orderNumber(now);
         return this.transactions.run(async (session) => {
           // Driver retries can see a winning request; replay must precede all current-state gates.
-          const existing = await replay(session);
+          const { restaurant, response: existing } = await replay(session);
           if (existing) return existing;
-          const restaurant = await this.restaurants.findById(restaurantId, session);
-          if (!restaurant) throw missing();
           if (restaurant.deleted_at !== null) throw conflict('RESTAURANT_ARCHIVED');
           if (!(await this.restaurants.touchActive(restaurantId, session)))
             throw conflict('RESTAURANT_ARCHIVED');
@@ -176,7 +163,7 @@ export class OrderCreationService {
           return { order: toOrderResponse(order), idempotent: false };
         });
       },
-      () => replay(),
+      async () => (await replay()).response,
     );
   }
 
@@ -305,9 +292,8 @@ export class OrderCreationService {
     session: ClientSession,
   ): Promise<OrderItem[]> {
     const ids = requested.map((item) => new Types.ObjectId(item.menu_item_id));
-    const scoped = await this.menu.findByIdsInRestaurant(restaurantId, ids, session);
-    if (scoped.length !== new Set(ids.map((id) => id.toHexString())).size) throw missing();
-    const saleable = await this.menu.findSaleableByIds(restaurantId, ids, session);
+    const saleable = await this.menu.findOrderItemsInRestaurant(restaurantId, ids, session);
+    if (!saleable) throw missing();
     const byId = new Map(saleable.map((item) => [item._id.toHexString(), item]));
     return requested.map((requestedItem) => {
       const item = byId.get(requestedItem.menu_item_id.toLowerCase());
