@@ -35,8 +35,8 @@ import { UserRepository } from 'src/modules/users/persistence/user.repository';
 import { User } from 'src/modules/users/persistence/user.schema';
 import type { SystemRole, UserStatus } from 'src/modules/users/user.constants';
 import { UsersModule } from 'src/modules/users/users.module';
-import { loadLocalEnvironment } from '../../scripts/local-environment';
 import { string } from './auth-test-app';
+import { testEnvironment } from './test-environment';
 import { createTestRequest } from './test-http';
 import type { TestRequest } from './test-http';
 import { clearLoopbackQuotas } from './test-ip-quotas';
@@ -117,17 +117,6 @@ export function gate(): {
 }
 
 export async function tenantTestApp(): Promise<TenantTestApp> {
-  if (
-    process.env.OMNIDINE_PROFILE !== 'test' ||
-    !process.env.OMNIDINE_ENV_FILE ||
-    process.env.NODE_ENV !== 'test'
-  )
-    throw new Error('An explicit isolated test profile is required.');
-  const environment = await loadLocalEnvironment({
-    profile: 'test',
-    envFile: process.env.OMNIDINE_ENV_FILE,
-  });
-  if (environment.mongoUri !== process.env.MONGO_URI) throw new Error('Test database mismatch');
   const module = await Test.createTestingModule({
     controllers: [TenantAccessTestController],
     imports: [
@@ -157,7 +146,7 @@ export async function tenantTestApp(): Promise<TenantTestApp> {
   app.use(json({ limit: '1mb', strict: true }));
   app.use(cookieParser());
   await app.listen(0, '127.0.0.1');
-  const request = createTestRequest(app, environment.values.CORS_ORIGIN);
+  const request = createTestRequest(app, testEnvironment.values.CORS_ORIGIN);
   const db = app.get<Connection>(getConnectionToken());
   const redis = app.get(RedisService);
   for (const model of Object.values(db.models)) await model.createIndexes();

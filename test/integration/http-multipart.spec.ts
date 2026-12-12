@@ -15,10 +15,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { Request } from 'express';
 import type {} from 'multer';
-import { mkdtemp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
-import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { AppConfigService } from 'src/config/config.service';
 import { ApiExceptionFilter } from 'src/infrastructure/http/filters/api-exception.filter';
 import { BoundedMultipartInterceptor } from 'src/infrastructure/http/interceptors/bounded-multipart.interceptor';
@@ -146,27 +145,15 @@ function chunkedRequest(
 describe('bounded multipart parser over real chunked HTTP', () => {
   let app: NestExpressApplication;
   let baseUrl: string;
-  let scratchRoot: string;
+  const scratchRoot = resolve(__dirname, '../../.tmp');
   let scratch: string;
   let uploadDirectory: string;
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
   beforeAll(async () => {
-    scratchRoot = resolve(
-      process.env.OMNIDINE_STORAGE_TEST_ROOT ??
-        process.env.OMNIDINE_OUTPUT_DIR ??
-        join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'test-artifacts', 'omnidine'),
-    );
-    const repository = resolve(__dirname, '../..');
-    const repositoryRelative = relative(repository, scratchRoot);
-    if (
-      repositoryRelative === '' ||
-      (!repositoryRelative.startsWith(`..${sep}`) &&
-        repositoryRelative !== '..' &&
-        !isAbsolute(repositoryRelative))
-    )
-      throw new Error('Multipart tests require a scratch root outside the repository.');
     await mkdir(scratchRoot, { recursive: true });
+    if (!(await lstat(scratchRoot)).isDirectory())
+      throw new Error('Multipart tests require a local .tmp directory.');
     scratch = await mkdtemp(join(scratchRoot, 'multipart-'));
     uploadDirectory = join(scratch, 'uploads');
     const config = new AppConfigService(
@@ -223,13 +210,7 @@ describe('bounded multipart parser over real chunked HTTP', () => {
   afterAll(async () => {
     if (app) await app.close();
     if (!scratch) return;
-    const difference = relative(scratchRoot, scratch);
-    if (
-      difference === '' ||
-      difference === '..' ||
-      difference.startsWith(`..${sep}`) ||
-      isAbsolute(difference)
-    )
+    if (dirname(await realpath(scratch)) !== (await realpath(scratchRoot)))
       throw new Error('Refusing unsafe multipart scratch cleanup.');
     await rm(scratch, { recursive: true, force: true });
   });

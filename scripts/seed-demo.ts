@@ -223,7 +223,7 @@ export function demoTenants(
 }
 
 async function main(): Promise<void> {
-  const options = parseLocalArguments(process.argv.slice(2));
+  const { profile } = parseLocalArguments(process.argv.slice(2));
   const adminPassword = seedPassword('OMNIDINE_ADMIN_PASSWORD');
   const password = seedPassword('OMNIDINE_SEED_PASSWORD');
   if (password === adminPassword) throw new Error('Use a separate password for the local Admin.');
@@ -238,7 +238,7 @@ async function main(): Promise<void> {
     localUser('locked', 'User L', password, now),
   ]);
   const fixtures = demoTenants(ownerA._id, ownerB._id, staff._id, now);
-  await bootstrapAdmin(options, adminPassword, async (db, session, adminId) => {
+  await bootstrapAdmin(profile, adminPassword, async (db, session, adminId) => {
     const lockedAt = new Date();
     await db.collection<User>('users').insertMany(
       [
@@ -264,9 +264,7 @@ async function main(): Promise<void> {
     await db.collection('tables').insertMany(fixtures.tables, { session });
     await db.collection('orders').insertMany(fixtures.orders, { session });
   });
-  console.log(
-    `${options.profile}: local Admin, users, A1/A2/B1, catalog, tables and orders are ready.`,
-  );
+  console.log(`${profile}: local Admin, users, A1/A2/B1, catalog, tables and orders are ready.`);
 }
 
 if (require.main === module) void main().catch(reportCommandFailure);

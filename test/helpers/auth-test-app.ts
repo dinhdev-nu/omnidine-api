@@ -3,7 +3,6 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { Connection } from 'mongoose';
-import { loadLocalEnvironment } from '../../scripts/local-environment';
 import { RedisService } from 'src/infrastructure/redis/redis.service';
 import { UserRepository } from 'src/modules/users/persistence/user.repository';
 import type { UserRecord } from 'src/modules/users/persistence/user.schema';
@@ -29,6 +28,7 @@ import { CorrelationIdMiddleware } from 'src/infrastructure/http/middleware/corr
 import { createValidationPipe } from 'src/infrastructure/http/pipes/strict-validation.pipe';
 import { Controller, Get } from '@nestjs/common';
 import { SystemRoles } from 'src/modules/auth/decorators/system-roles.decorator';
+import { testEnvironment } from './test-environment';
 import { clearTestEmail, deliveredOtp } from './test-inbox';
 import { checkExchange } from './openapi-contract';
 import { clearLoopbackQuotas } from './test-ip-quotas';
@@ -84,17 +84,6 @@ export interface AuthTestApp {
 }
 
 export async function authTestApp(): Promise<AuthTestApp> {
-  if (
-    process.env.OMNIDINE_PROFILE !== 'test' ||
-    !process.env.OMNIDINE_ENV_FILE ||
-    process.env.NODE_ENV !== 'test'
-  )
-    throw new Error('An explicit isolated test profile is required.');
-  const environment = await loadLocalEnvironment({
-    profile: 'test',
-    envFile: process.env.OMNIDINE_ENV_FILE,
-  });
-  if (environment.mongoUri !== process.env.MONGO_URI) throw new Error('Test database mismatch');
   const module = await Test.createTestingModule({
     controllers: [AuthTestController],
     imports: [AppConfigModule, LoggingModule, ThrottlingModule, AuthModule, UsersModule],
@@ -118,7 +107,7 @@ export async function authTestApp(): Promise<AuthTestApp> {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Expected test listener');
   const url = `http://127.0.0.1:${address.port}`;
-  const origin = string(environment.values.CORS_ORIGIN?.split(',')[0]);
+  const origin = string(testEnvironment.values.CORS_ORIGIN?.split(',')[0]);
   const db = app.get<Connection>(getConnectionToken());
   const redis = app.get(RedisService);
   await db.model(User.name).createIndexes();
@@ -130,7 +119,7 @@ export async function authTestApp(): Promise<AuthTestApp> {
     db,
     redis,
     origin,
-    inbox: environment.inboxUrl,
+    inbox: testEnvironment.inboxUrl,
     async request(path, body, options = {}) {
       if (
         ['/auths/register', '/auths/forgot-password', '/auths/resend-otp'].includes(path) &&
@@ -177,7 +166,7 @@ export async function authTestApp(): Promise<AuthTestApp> {
     },
     async otp(email) {
       ownEmails.push(email);
-      return deliveredOtp(environment.inboxUrl, email);
+      return deliveredOtp(testEnvironment.inboxUrl, email);
     },
     clearIpQuotas: () => clearLoopbackQuotas(redis),
     async close() {
@@ -190,7 +179,7 @@ export async function authTestApp(): Promise<AuthTestApp> {
         await db.collection('user_sessions').deleteMany({ user_id: { $in: ids } });
         await db.collection('users').deleteMany({ _id: { $in: ids } });
         for (const email of new Set(ownEmails))
-          await clearTestEmail(environment.inboxUrl, redis, email);
+          await clearTestEmail(testEnvironment.inboxUrl, redis, email);
       } finally {
         await app.close();
       }

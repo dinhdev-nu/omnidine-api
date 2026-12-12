@@ -12,7 +12,7 @@ import {
   parseLocalArguments,
   reportCommandFailure,
 } from './local-environment';
-import type { LocalCommandOptions } from './local-environment';
+import type { LocalProfile } from './local-environment';
 
 class SeedCredential {
   @Password()
@@ -72,11 +72,11 @@ async function requireUniqueKey(db: mongo.Db, collection: string, field: string)
 }
 
 export async function bootstrapAdmin(
-  options: LocalCommandOptions,
+  profile: LocalProfile,
   password: string,
   seed?: (db: mongo.Db, session: mongo.ClientSession, adminId: Types.ObjectId) => Promise<void>,
 ): Promise<void> {
-  const environment = await loadLocalEnvironment(options);
+  const environment = loadLocalEnvironment(profile);
   const client = createMongoClient(environment);
   try {
     await client.connect();
@@ -123,9 +123,9 @@ export async function bootstrapAdmin(
 }
 
 async function main(): Promise<void> {
-  const options = parseLocalArguments(process.argv.slice(2));
-  await bootstrapAdmin(options, seedPassword('OMNIDINE_ADMIN_PASSWORD'));
-  console.log(`${options.profile}: local Admin is ready.`);
+  const { profile } = parseLocalArguments(process.argv.slice(2));
+  await bootstrapAdmin(profile, seedPassword('OMNIDINE_ADMIN_PASSWORD'));
+  console.log(`${profile}: local Admin is ready.`);
 }
 
 if (require.main === module) void main().catch(reportCommandFailure);

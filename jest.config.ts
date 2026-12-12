@@ -1,27 +1,19 @@
 import type { Config } from 'jest';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-
-const artifactDirectory =
-  process.env.OMNIDINE_OUTPUT_DIR ??
-  join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'test-artifacts', 'omnidine');
 
 const config: Config = {
   rootDir: '.',
-  testEnvironment: 'node',
-  moduleFileExtensions: ['js', 'json', 'ts'],
-  moduleNameMapper: { '^src/(.*)$': '<rootDir>/src/$1' },
-  transform: { '^.+\\.tsx?$': 'ts-jest' },
-  cacheDirectory: join(artifactDirectory, 'jest-cache'),
-  coverageDirectory: join(artifactDirectory, 'coverage'),
+  cacheDirectory: '<rootDir>/node_modules/.cache/jest',
+  coverageDirectory: '<rootDir>/coverage',
   projects: ['unit', 'integration', 'e2e', 'performance'].map((suite) => ({
     displayName: suite,
-    cacheDirectory: join(artifactDirectory, 'jest-cache', suite),
+    cacheDirectory: `<rootDir>/node_modules/.cache/jest/${suite}`,
     rootDir: '.',
+    roots: [`<rootDir>/test/${suite}`],
     testEnvironment: 'node',
+    setupFiles: suite === 'unit' ? [] : ['<rootDir>/test/helpers/test-environment.ts'],
     moduleNameMapper: { '^src/(.*)$': '<rootDir>/src/$1' },
     transform: { '^.+\\.tsx?$': 'ts-jest' },
-    testMatch: [`<rootDir>/test/${suite}/**/*.${suite === 'e2e' ? 'e2e-spec' : 'spec'}.ts`],
+    testMatch: [suite === 'e2e' ? '**/*.e2e-spec.ts' : '**/*.spec.ts'],
   })),
 };
 

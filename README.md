@@ -2,21 +2,35 @@
 
 NestJS modular monolith cho SaaS nhiều nhà hàng. [OpenAPI 1.0.0](src/infrastructure/http/openapi.yaml) đi cùng repo. [Tài liệu hệ thống](../docs/README.md) nằm cạnh hai repo BE và FE trong workspace.
 
-## Khởi tạo local
+## Chạy lần đầu
 
-Dùng Node.js 22.20.0, pnpm 10.10.0 và Docker Desktop chạy Linux containers. Cài theo lockfile. Môi trường local dùng Mailpit và tắt upload mặc định. Giữ nguyên `.env` đang có. `env:setup` tạo hai profile với secret ngẫu nhiên ngoài repository và từ chối ghi đè file đã tồn tại.
+Dùng Node.js 22.20.0, pnpm 10.10.0 và Docker Desktop ở chế độ Linux containers. Chạy các lệnh từ thư mục gốc BE.
 
 ```powershell
 pnpm install --frozen-lockfile
-$localEnvDir = Join-Path $env:USERPROFILE '.codex/environments/omnidine'
-pnpm env:setup --output-dir $localEnvDir
+pnpm env:setup
 pnpm env:up
-pnpm env:init --profile demo --env-file "$localEnvDir/demo.env"
-pnpm env:indexes --profile demo --env-file "$localEnvDir/demo.env"
-pnpm env:check --profile demo --env-file "$localEnvDir/demo.env"
+pnpm env:init
+pnpm start:dev
 ```
 
-`pnpm env:up` chỉ bật Mongo, Redis và Mailpit của demo. API và worker email chạy cùng tiến trình Node trên máy. Bộ test có lệnh bật/tắt riêng ở phần [Kiểm tra BE](#kiểm-tra-be). Lệnh local dùng file env chỉ định, tắt upload và không đọc dự phòng từ `.env`. API ghi log JSON ra stdout. Cache kiểm thử và file upload tạm nằm ngoài repository.
+- `env:setup` tạo hai file riêng tại gốc BE từ `.env.example`, mỗi file có bộ khóa JWT và OTP ngẫu nhiên riêng. Git chỉ lưu file mẫu. Chạy lại chỉ tạo file còn thiếu, giữ nguyên khóa và cấu hình có sẵn.
+- `.env` dùng để chạy API local. `.env.test` dành cho integration, E2E và đo tải. Nếu chuyển từ bản cũ, hãy sao lưu và kiểm tra `.env` đang có trước khi chạy. Nếu file cũ không còn phù hợp, chuyển nó ra khỏi thư mục BE rồi chạy lại `pnpm env:setup`.
+- `env:up` bật MongoDB, Redis và Mailpit của demo. Chạy `env:init` một lần với volume mới để khởi tạo replica set và index cho chín collection. Lệnh có thể chạy lại. Dùng `pnpm env:check` để kiểm tra kết nối.
+- API và worker email cùng chạy bằng Node trên máy. Email gửi vào Mailpit, upload mặc định tắt. Dữ liệu mẫu là tùy chọn.
+
+## Chạy hằng ngày
+
+```powershell
+pnpm env:up
+pnpm start:dev
+```
+
+`start:dev` tự tải lại khi sửa code. Có thể dùng `pnpm env:start` để chạy một lần, hoặc `pnpm build` rồi `pnpm start:prod` để chạy bản JavaScript trong `dist`. Chỉ chạy một API trên cổng 3000. Dừng chế độ watch trước khi build.
+
+- [Swagger UI](http://localhost:3000/api-docs) và [OpenAPI JSON](http://localhost:3000/api-docs-json).
+- [Health](http://localhost:3000/health) kiểm tra API. [Readiness](http://localhost:3000/health/ready) kiểm tra Mongo PRIMARY và Redis, trả 503 nếu chưa sẵn sàng.
+- Dừng API bằng Ctrl+C, sau đó chạy `pnpm env:stop` để dừng container demo và giữ volume. Trên Windows, nếu pnpm trả mã 1 sau Ctrl+C, kiểm tra log có `application.stopped` và không có lỗi timeout.
 
 | Dependency | Demo | Test |
 | --- | --- | --- |
@@ -27,15 +41,15 @@ pnpm env:check --profile demo --env-file "$localEnvDir/demo.env"
 
 Compose chỉ bind loopback, dùng project `omnidine-local` và volume riêng. Init replica set là idempotent, không force/reconfigure cấu hình khác. URI dùng `directConnection=true` để API trên host kết nối replica set trong Compose. Redis/BullMQ demo và test dùng instance riêng.
 
-## Dữ liệu mẫu và chạy API
+## Dữ liệu mẫu (tùy chọn)
 
-Có thể bỏ qua seed để đăng ký Owner mới và lấy OTP từ Mailpit. Để tạo bộ mẫu, chạy sau `env:indexes` khi API của profile đã dừng. Nhập hai mật khẩu local khác nhau, mỗi mật khẩu 8–64 ký tự và tối đa 72 byte UTF-8. Đoạn PowerShell này không ghi mật khẩu vào lịch sử lệnh hay file cấu hình.
+Có thể bỏ qua seed để đăng ký Owner mới và lấy OTP từ Mailpit. Để tạo bộ mẫu, chạy sau `env:init` khi API của profile đã dừng. Nhập hai mật khẩu local khác nhau, mỗi mật khẩu 8–64 ký tự và tối đa 72 byte UTF-8. Đoạn PowerShell này không ghi mật khẩu vào lịch sử lệnh hay file cấu hình.
 
 ```powershell
 try {
   $env:OMNIDINE_ADMIN_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Mật khẩu Admin' -AsSecureString)).Password
   $env:OMNIDINE_SEED_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Mật khẩu nhóm demo' -AsSecureString)).Password
-  pnpm env:seed --profile demo --env-file "$localEnvDir/demo.env"
+  pnpm env:seed
 } finally {
   Remove-Item Env:OMNIDINE_ADMIN_PASSWORD, Env:OMNIDINE_SEED_PASSWORD -ErrorAction SilentlyContinue
 }
@@ -51,73 +65,51 @@ try {
 
 Mỗi nhà hàng có menu và bàn QR riêng. A1 có món X giá 50.000đ, Y giá 30.000đ, hai bàn T1/T2 rảnh và hai đơn mang đi đã xác nhận, chưa thu tiền. Có thể dùng POS để xử lý món đến `served`, checkout rồi mở báo cáo ngày theo giờ Việt Nam.
 
-Seed ghi trong một transaction và dừng khi trùng dữ liệu. Nếu chỉ cần Admin, dùng `pnpm env:admin --profile demo --env-file "$localEnvDir/demo.env"` với biến `OMNIDINE_ADMIN_PASSWORD`. Seed có thể dùng lại Admin này khi trạng thái, quyền và mật khẩu khớp. Cả hai lệnh đều không nâng quyền hay đổi mật khẩu tài khoản đã có.
-
-### Chạy hằng ngày
-
-Dùng thư mục đã tạo ở bước khởi tạo. Dừng API bằng Ctrl+C rồi chạy `pnpm env:stop` khi dùng xong demo.
-
-```powershell
-$localEnvDir = Join-Path $env:USERPROFILE '.codex/environments/omnidine'
-pnpm env:up
-pnpm env:start --profile demo --env-file "$localEnvDir/demo.env"
-# Trong terminal thứ hai
-Invoke-RestMethod http://localhost:3000/health
-Invoke-RestMethod http://localhost:3000/health/ready
-```
-
-Swagger ở [localhost:3000/api-docs](http://localhost:3000/api-docs). Hai probe trả trực tiếp `{status,timestamp}`. Readiness kiểm Mongo PRIMARY và Redis trong một giây, trả 503 khi lỗi. Dùng Ctrl+C để đóng API, worker và connection. Trên Windows, pnpm có thể trả mã 1 khi Nest phát lại tín hiệu dừng. Kiểm tra sự kiện `application.stopped` trong log để xác nhận quá trình đóng đã hoàn tất. Nếu thiếu sự kiện này hoặc có lỗi timeout, kiểm tra lại log shutdown.
+Seed ghi trong một transaction và dừng khi trùng dữ liệu. Nếu chỉ cần Admin, dùng `pnpm env:admin` với biến `OMNIDINE_ADMIN_PASSWORD`. Seed có thể dùng lại Admin này khi trạng thái, quyền và mật khẩu khớp. Cả hai lệnh đều không nâng quyền hay đổi mật khẩu tài khoản đã có.
 
 ## Kiểm tra BE
 
-Các lệnh sau chạy được khi bộ container test đang tắt.
+Các lệnh dưới đây chạy được ngay sau khi cài dependency, kể cả khi chưa tạo file env. `pnpm test` chạy unit test.
 
 ```powershell
-pnpm typecheck
 pnpm lint:check
 pnpm format:check
+pnpm typecheck
 pnpm test:unit
 pnpm build
 pnpm verify:build
 pnpm validate:openapi
 ```
 
-Khi cần integration, E2E hoặc đo tải, bật riêng bộ test. Với volume mới, chạy `env:init` và `env:indexes` một lần trước khi kiểm tra. Cả hai lệnh đều có thể chạy lại.
+Để chạy các bộ test có dùng dịch vụ, tạo file bằng `pnpm env:setup` nếu chưa có. `env:test:up` chỉ bật bộ test và tự khởi tạo replica set cùng index. Jest nạp `.env.test` trước khi khởi tạo ứng dụng. Chạy tuần tự, không cần mở API riêng.
 
 ```powershell
-$localEnvDir = Join-Path $env:USERPROFILE '.codex/environments/omnidine'
 try {
   pnpm env:test:up
-  pnpm env:init --profile test --env-file "$localEnvDir/test.env"
-  pnpm env:indexes --profile test --env-file "$localEnvDir/test.env"
-  pnpm env:check --profile test --env-file "$localEnvDir/test.env"
-  pnpm test:integration --profile test --env-file "$localEnvDir/test.env"
-  pnpm test:e2e --profile test --env-file "$localEnvDir/test.env"
+  if ($LASTEXITCODE -ne 0) { throw 'Không khởi tạo được môi trường test' }
+  pnpm test:integration
+  if ($LASTEXITCODE -ne 0) { throw 'Integration thất bại' }
+  pnpm test:e2e
+  if ($LASTEXITCODE -ne 0) { throw 'E2E thất bại' }
 } finally {
   pnpm env:test:stop
 }
 ```
 
-Chạy tuần tự các suite dùng profile test. Integration so khớp route Nest với OpenAPI, kiểm quyền, status, schema, transaction, replay, lỗi dependency và rollback. E2E BE đi từ đăng ký và xác minh qua Mailpit đến bán POS hoặc QR, thu cash hoặc bank, đối soát receipt, báo cáo và bàn. Bộ này cũng kiểm probe, CORS, giới hạn request và shutdown. Upload dùng provider kiểm thử.
+Dùng `pnpm env:check --test` để kiểm tra kết nối bộ test. Khi muốn đo tải riêng, chạy `pnpm env:test:up`, `pnpm test:performance` rồi `pnpm env:test:stop` khi máy rảnh. Bộ đo mô phỏng 10 phiên đồng thời trong 6 vòng, đo p95 đọc, ghi và checkout với ngưỡng 1, 2 và 3 giây.
 
-Đo tải riêng khi máy rảnh bằng `pnpm test:performance --profile test --env-file "$localEnvDir/test.env"`. Một Owner và chín Staff dùng chung IP và nhà hàng, thao tác trên mười bàn trong sáu vòng. Test ghi CPU, RAM, mạng và p95 của các nhóm đọc, ghi, checkout với ngưỡng lần lượt 1, 2, 3 giây. Với 101 món, test đo riêng p95 và số byte JSON của `data` trước nén cho POS init và menu công khai. Thời gian tạo đơn cũng được báo riêng trong nhóm ghi. Phần tạo tài khoản, email và ảnh nằm ngoài phép đo.
+## Quản lý dữ liệu local
 
-## Reset và dừng môi trường
+`env:check`, `env:init`, `env:indexes`, `env:seed`, `env:admin` và `env:reset` mặc định dùng `.env`. Thêm `--test` khi chủ động thao tác với `.env.test`. Script kiểm tra tên DB, host, cổng và replica set trước khi ghi. `pnpm env:indexes` chỉ tạo index theo schema và giữ dữ liệu đã có.
 
-Trước khi reset, dừng API và worker của profile đó, giữ Mongo và Redis đang chạy. Nếu bộ test đã tắt, bật lại bằng `pnpm env:test:up` trước khi chạy ví dụ dưới đây. Script xác thực đúng DB, replica set và Redis instance trước khi xóa MongoDB và Redis DB 0. Script từ chối production, remote và target khác.
+**Reset xóa dữ liệu MongoDB và Redis DB 0 của môi trường đã chọn.** Dừng API và worker của môi trường đó trước khi reset, giữ container đang chạy. Script kiểm tra cả hai instance và bắt buộc xác nhận đúng tên database. Ví dụ cho bộ test khi cần làm sạch dữ liệu:
 
 ```powershell
-pnpm env:reset --profile test --env-file "$localEnvDir/test.env" --confirm omnidine_test
-pnpm env:indexes --profile test --env-file "$localEnvDir/test.env"
+pnpm env:reset --test --confirm omnidine_test
+pnpm env:indexes --test
 ```
 
-Reset xóa toàn bộ dữ liệu của profile được chọn. Với demo, phải chọn đúng `--profile demo`, file `demo.env` và `--confirm omnidine_demo`. Tạo lại index trước khi seed lại. Dùng `pnpm env:stop` cho demo hoặc `pnpm env:test:stop` cho test. Mỗi lệnh dừng đúng ba container của profile và giữ volume.
-
-### Khởi tạo index
-
-`env:indexes` kiểm tra DB và replica set của profile rồi tạo index theo schema của chín collection. Có thể chạy lại lệnh này trên DB đã đúng cấu trúc. Lệnh giữ nguyên dữ liệu, collection và index ngoài schema. Nếu đang dùng volume của BE cũ, hãy dùng môi trường mới hoặc reset đúng profile demo/test khi có thể bỏ toàn bộ dữ liệu trong đó.
-
-Demo HTTPS chọn `EMAIL_TRANSPORT=sendgrid` và sender/key thật. Upload chỉ yêu cầu credential khi `UPLOAD_ENABLED=true`. Các mode đó dùng cấu hình triển khai riêng, ngoài lệnh local demo/test.
+Với demo, chỉ chạy `pnpm env:reset --confirm omnidine_demo` nếu có thể bỏ toàn bộ dữ liệu demo. Chạy lại `pnpm env:indexes` trước khi seed. Để dừng mà giữ dữ liệu, dùng `pnpm env:stop` hoặc `pnpm env:test:stop`.
 
 ## Khung BE và hợp đồng tích hợp
 

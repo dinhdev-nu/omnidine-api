@@ -1,12 +1,13 @@
 import { setTimeout } from 'node:timers/promises';
 import { mongo } from 'mongoose';
+import { ensureIndexes } from './ensure-indexes';
 import {
   assertMongoPrimary,
   loadLocalEnvironment,
-  LocalEnvironment,
   parseLocalArguments,
   reportCommandFailure,
 } from './local-environment';
+import type { LocalEnvironment } from './local-environment';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -81,9 +82,11 @@ export async function initializeReplicaSet(environment: LocalEnvironment): Promi
 }
 
 async function main(): Promise<void> {
-  const environment = await loadLocalEnvironment(parseLocalArguments(process.argv.slice(2)));
+  const { profile } = parseLocalArguments(process.argv.slice(2));
+  const environment = loadLocalEnvironment(profile);
   await initializeReplicaSet(environment);
   console.log(`${environment.profile}: replica set ${environment.target.replicaSet} is PRIMARY.`);
+  await ensureIndexes(environment);
 }
 
 if (require.main === module) void main().catch(reportCommandFailure);

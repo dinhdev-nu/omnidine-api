@@ -5,10 +5,10 @@ import {
   createMongoClient,
   createRedisClient,
   loadLocalEnvironment,
-  LocalEnvironment,
   parseLocalArguments,
   reportCommandFailure,
 } from './local-environment';
+import type { LocalEnvironment } from './local-environment';
 
 export async function checkLocalEnvironment(environment: LocalEnvironment): Promise<void> {
   const mongoClient = createMongoClient(environment);
@@ -42,7 +42,8 @@ export async function checkLocalEnvironment(environment: LocalEnvironment): Prom
 }
 
 async function main(): Promise<void> {
-  const environment = await loadLocalEnvironment(parseLocalArguments(process.argv.slice(2)));
+  const { profile } = parseLocalArguments(process.argv.slice(2));
+  const environment = loadLocalEnvironment(profile);
   await checkLocalEnvironment(environment);
   console.log(`${environment.profile}: Mongo PRIMARY, Redis and the SMTP inbox are ready.`);
 }

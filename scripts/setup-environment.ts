@@ -1,104 +1,54 @@
 import { randomBytes } from 'node:crypto';
-import { stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
-import { externalEnvironmentDirectory } from './environment-storage';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { LOCAL_TARGETS, reportCommandFailure } from './local-environment';
 import type { LocalProfile } from './local-environment';
 
-function serializeValue(value: string): string {
-  if (/[\r\n"\\]/u.test(value))
-    throw new Error('Environment paths cannot contain quotes, backslashes or newlines.');
-  return `"${value}"`;
-}
-
-function profileValues(profile: LocalProfile, directory: string): Record<string, string> {
+function profileContent(template: string, profile: LocalProfile): string {
   const target = LOCAL_TARGETS[profile];
-  const runtime = join(directory, 'runtime', profile).replaceAll('\\', '/');
-  return {
+  const values = {
+    ...parseEnv(template),
     OMNIDINE_PROFILE: profile,
     NODE_ENV: profile === 'test' ? 'test' : 'development',
-    HOST: '127.0.0.1',
     PORT: profile === 'test' ? '3002' : '3000',
     MONGO_URI: `mongodb://127.0.0.1:${target.mongoPort}/${target.database}?replicaSet=${target.replicaSet}&directConnection=true`,
-    REDIS_HOST: '127.0.0.1',
     REDIS_PORT: String(target.redisPort),
-    REDIS_DB: '0',
-    JWT_ACCESS_SECRET: randomBytes(48).toString('base64url'),
-    JWT_REFRESH_SECRET: randomBytes(48).toString('base64url'),
-    JWT_ISSUER: 'omnidine-local',
-    JWT_ACCESS_TTL: '15m',
-    OTP_HASH_SECRET: randomBytes(48).toString('base64url'),
-    CORS_ORIGIN: 'http://localhost:4028,http://127.0.0.1:4028',
-    CORS_METHODS: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    CORS_ALLOWED_HEADERS: 'Content-Type,Accept,Authorization,X-Requested-With,X-Correlation-ID',
-    CORS_CREDENTIALS: 'true',
-    EMAIL_TRANSPORT: 'inbox',
-    EMAIL_FROM: 'no-reply@omnidine.test',
-    SMTP_HOST: '127.0.0.1',
     SMTP_PORT: String(target.smtpPort),
     MAIL_INBOX_URL: `http://127.0.0.1:${target.inboxPort}`,
-    UPLOAD_ENABLED: 'false',
-    UPLOAD_DESTINATION: `${runtime}/uploads`,
-    UPLOAD_MAX_FILE_SIZE: '5242880',
-    UPLOAD_ALLOWED_MIME_TYPES: 'image/jpeg,image/png,image/webp',
-    THROTTLE_TTL: '60000',
-    THROTTLE_LIMIT: '1200',
-    THROTTLE_BLOCK_DURATION: '0',
-    THROTTLE_DEFAULT_TTL: '60000',
-    THROTTLE_DEFAULT_LIMIT: '1200',
-    THROTTLE_DEFAULT_BLOCK_DURATION: '0',
-    LOG_LEVEL: 'info',
-    OMNIDINE_OUTPUT_DIR: runtime,
+    JWT_ACCESS_SECRET: randomBytes(48).toString('base64url'),
+    JWT_REFRESH_SECRET: randomBytes(48).toString('base64url'),
+    OTP_HASH_SECRET: randomBytes(48).toString('base64url'),
   };
+  return Object.entries(values)
+    .map(([key, value]) => `${key}=${value}\n`)
+    .join('');
 }
 
-export async function setupEnvironment(argv: readonly string[]): Promise<void> {
-  const defaultDirectory = join(
-    process.env.CODEX_HOME ?? join(homedir(), '.codex'),
-    'environments',
-    'omnidine',
-  );
-  if (argv.length !== 0 && (argv.length !== 2 || argv[0] !== '--output-dir')) {
-    throw new Error(
-      'Use --output-dir <absolute Codex directory>, or omit it for the Codex default.',
-    );
-  }
-  const directory = argv[1] ?? defaultDirectory;
-  if (!isAbsolute(directory))
-    throw new Error('--output-dir must be an absolute path outside the repository.');
-  const actualDirectory = await externalEnvironmentDirectory(directory);
-
-  // Refuse rotation on repeated setup: existing profiles keep their sessions and keys.
+export async function setupEnvironment(directory: string): Promise<void> {
+  const template = await readFile(join(directory, '.env.example'), 'utf8');
   for (const profile of ['demo', 'test'] as const) {
-    const file = join(actualDirectory, `${profile}.env`);
+    const name = LOCAL_TARGETS[profile].envFile;
+    const path = join(directory, name);
     try {
-      await stat(file);
-      throw new Error(`${file} already exists; setup never overwrites local credentials.`);
+      await writeFile(path, profileContent(template, profile), { flag: 'wx', mode: 0o600 });
     } catch (error: unknown) {
       if (
         typeof error !== 'object' ||
         error === null ||
         !('code' in error) ||
-        error.code !== 'ENOENT'
+        error.code !== 'EEXIST'
       )
         throw error;
+      if (!(await lstat(path)).isFile()) throw new Error(`${name} must be a regular file.`);
     }
-  }
-  for (const profile of ['demo', 'test'] as const) {
-    const values = profileValues(profile, actualDirectory);
-    await externalEnvironmentDirectory(values.UPLOAD_DESTINATION);
-    const content = Object.entries(values)
-      .map(([key, value]) => `${key}=${serializeValue(value)}`)
-      .join('\n');
-    const file = join(actualDirectory, `${profile}.env`);
-    await writeFile(file, `# Generated local ${profile} profile. Keep private.\n${content}\n`, {
-      flag: 'wx',
-      mode: 0o600,
-    });
-    console.log(`Created ${profile} environment: ${file}`);
   }
 }
 
-if (require.main === module)
-  void setupEnvironment(process.argv.slice(2)).catch(reportCommandFailure);
+async function main(): Promise<void> {
+  if (process.argv.length > 2) throw new Error('Run pnpm env:setup without arguments.');
+  await setupEnvironment(resolve(__dirname, '..'));
+  console.log('Local .env and .env.test are in place. Existing files were preserved.');
+}
+
+if (require.main === module) void main().catch(reportCommandFailure);
