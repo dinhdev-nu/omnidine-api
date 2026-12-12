@@ -8,7 +8,6 @@ function environment(): Record<string, unknown> {
     JWT_REFRESH_SECRET: 'unit-refresh-secret',
     OTP_HASH_SECRET: 'unit-otp-secret',
     CORS_ORIGIN: 'http://localhost:4028',
-    CLIENT_URL: 'http://localhost:4028',
   };
 }
 

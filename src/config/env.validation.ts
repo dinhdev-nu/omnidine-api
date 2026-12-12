@@ -25,7 +25,7 @@ export function validate(input: Record<string, unknown>): Record<string, string 
     if (!/^\d+$/u.test(value) || !Number.isSafeInteger(number) || number < min || number > max)
       errors.add(key);
   };
-  const httpUrl = (key: string, value: string, originOnly: boolean): void => {
+  const checkOrigin = (value: string): void => {
     try {
       const url = new URL(value);
       if (
@@ -34,17 +34,16 @@ export function validate(input: Record<string, unknown>): Record<string, string 
         url.password ||
         url.hash ||
         url.search ||
-        (originOnly && url.pathname !== '/')
+        url.pathname !== '/'
       )
-        errors.add(key);
+        errors.add('CORS_ORIGIN');
     } catch {
-      errors.add(key);
+      errors.add('CORS_ORIGIN');
     }
   };
   const environment = choice('NODE_ENV', ['development', 'test', 'production'], 'development');
   text('HOST', '127.0.0.1');
   integer('PORT', 3000, 1, 65535);
-  text('APP_VERSION', '0.0.1');
   integer('SHUTDOWN_TIMEOUT_MS', 10_000, 100, 60_000);
   const proxy = values.TRUST_PROXY ?? 'false';
   values.TRUST_PROXY = proxy;
@@ -102,13 +101,10 @@ export function validate(input: Record<string, unknown>): Record<string, string 
   if (environment === 'production' && secure !== 'true') errors.add('COOKIE_SECURE');
   if (sameSite === 'none' && secure !== 'true') errors.add('COOKIE_SECURE');
   choice('CORS_CREDENTIALS', ['true', 'false'], 'true');
-  for (const origin of text('CORS_ORIGIN').split(',')) httpUrl('CORS_ORIGIN', origin.trim(), true);
+  for (const origin of text('CORS_ORIGIN').split(',')) checkOrigin(origin.trim());
   text('CORS_METHODS', 'GET,HEAD,PUT,PATCH,POST,DELETE');
   text('CORS_ALLOWED_HEADERS', 'Content-Type,Authorization,X-Requested-With,X-Correlation-ID');
-  httpUrl('CLIENT_URL', text('CLIENT_URL'), false);
   choice('LOG_LEVEL', ['error', 'warn', 'info', 'debug', 'verbose'], 'info');
-  integer('LOG_MAX_SIZE_MB', 5, 1, 1024);
-  integer('LOG_MAX_FILES_DAYS', 7, 1, 365);
   for (const [key, fallback, minimum] of [
     ['THROTTLE_TTL', 60_000, 1],
     ['THROTTLE_LIMIT', 1200, 1],
@@ -151,8 +147,6 @@ export function validate(input: Record<string, unknown>): Record<string, string 
     'REDIS_DB',
     'SMTP_PORT',
     'UPLOAD_MAX_FILE_SIZE',
-    'LOG_MAX_SIZE_MB',
-    'LOG_MAX_FILES_DAYS',
     'THROTTLE_TTL',
     'THROTTLE_LIMIT',
     'THROTTLE_BLOCK_DURATION',

@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { NoBody } from 'src/infrastructure/http/decorators/no-body.decorator';
 import { NoQueryGuard } from 'src/infrastructure/http/guards/no-query.guard';
 import { ObjectIdPipe } from 'src/infrastructure/http/pipes/object-id.pipe';
 import { CurrentActor } from 'src/modules/auth/decorators/current-actor.decorator';
@@ -75,6 +76,7 @@ export class RestaurantsController {
   }
 
   @Delete(':restaurantId')
+  @NoBody()
   @RestaurantCapabilities('restaurant:manage')
   @UseGuards(NoQueryGuard)
   archive(

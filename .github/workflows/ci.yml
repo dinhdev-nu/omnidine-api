@@ -47,7 +47,9 @@ jobs:
         run: pnpm test:unit
 
       - name: Build API and runtime assets
-        run: pnpm build
+        run: |
+          pnpm build
+          pnpm verify:build
 
       - name: Check OpenAPI project invariants
         run: pnpm validate:openapi
@@ -70,8 +72,15 @@ jobs:
       - name: Run integration tests
         run: pnpm test:integration --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
 
-      - name: Run foundation E2E tests
+      - name: Run HTTP journeys, probes and shutdown tests
         run: pnpm test:e2e --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+
+      - name: Verify seed and reset on the isolated test profile
+        run: |
+          export OMNIDINE_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          export OMNIDINE_SEED_PASSWORD="$(openssl rand -hex 24)"
+          pnpm env:seed --profile test --env-file "$RUNNER_TEMP/omnidine/test.env"
+          pnpm env:reset --profile test --env-file "$RUNNER_TEMP/omnidine/test.env" --confirm omnidine_test
 
       - name: Stop isolated test dependencies
         if: always()

@@ -96,6 +96,11 @@ describe('Staff invitations, consent and tenant access through real HTTP and Mon
       status_changed_by_user_id: owner.id.toHexString(),
     });
     expect(Object.keys(record(invited.data.user)).sort()).toEqual(['email', 'full_name', 'id']);
+    const staff = await state.request(`/restaurants/${restaurantId}/staff`, undefined, {
+      token: owner.token,
+    });
+    expect(staff.status).toBe(200);
+    expect(rows(staff.data)).toEqual([invited.data]);
     const inbox = await state.request('/users/me/invitations', undefined, {
       token: recipient.token,
     });

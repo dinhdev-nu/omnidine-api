@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppConfigModule } from './config/config.module';
 import { HealthModule } from './infrastructure/health/health.module';
 import { ApiExceptionFilter } from './infrastructure/http/filters/api-exception.filter';
+import { RequestBodyGuard } from './infrastructure/http/guards/request-body.guard';
 import { HttpLoggingInterceptor } from './infrastructure/http/interceptors/http-logging.interceptor';
 import { RequestTimeoutInterceptor } from './infrastructure/http/interceptors/request-timeout.interceptor';
 import { ResponseEnvelopeInterceptor } from './infrastructure/http/interceptors/response-envelope.interceptor';
@@ -67,6 +68,7 @@ import { MediaModule } from './modules/media/media.module';
     { provide: APP_GUARD, useExisting: SystemRoleGuard },
     { provide: APP_GUARD, useExisting: RestaurantAccessGuard },
     { provide: APP_GUARD, useExisting: ActorMutationThrottleGuard },
+    { provide: APP_GUARD, useClass: RequestBodyGuard },
     { provide: APP_PIPE, useFactory: createValidationPipe },
     { provide: APP_INTERCEPTOR, useExisting: HttpLoggingInterceptor },
     { provide: APP_INTERCEPTOR, useExisting: RequestTimeoutInterceptor },

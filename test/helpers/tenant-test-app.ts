@@ -38,6 +38,8 @@ import type { SystemRole, UserStatus } from 'src/modules/users/user.constants';
 import { UsersModule } from 'src/modules/users/users.module';
 import { loadLocalEnvironment } from '../../scripts/local-environment';
 import { record, string } from './auth-test-app';
+import { checkExchange } from './openapi-contract';
+import { clearLoopbackQuotas } from './test-ip-quotas';
 import type { AuthHttpResult } from './auth-test-app';
 
 @Controller('tenant-test/:restaurantId')
@@ -173,8 +175,9 @@ export async function tenantTestApp(): Promise<TenantTestApp> {
   const ownEmails: string[] = [];
   const passwordHash = await hash('Password 123!', AUTH_POLICY.bcryptCost);
   const request: TenantTestApp['request'] = async (path, body, options = {}) => {
+    const method = options.method ?? (body === undefined ? 'GET' : 'POST');
     const response = await fetch(url + path, {
-      method: options.method ?? (body === undefined ? 'GET' : 'POST'),
+      method,
       headers: {
         Connection: 'close',
         'Content-Type': 'application/json',
@@ -186,6 +189,7 @@ export async function tenantTestApp(): Promise<TenantTestApp> {
       signal: AbortSignal.timeout(15_000),
     });
     const parsed = record(await response.json());
+    checkExchange(method, path, body, response, parsed);
     return {
       status: response.status,
       body: parsed,
@@ -304,12 +308,7 @@ export async function tenantTestApp(): Promise<TenantTestApp> {
       if (!order) throw new Error('Expected an Order fixture.');
       return order._id;
     },
-    async clearIpQuotas() {
-      for (const name of ['global', 'auth-send', 'auth-login']) {
-        const key = `omnidine:throttle:${name}:${createHash('sha256').update(`${name}:ip:127.0.0.1`).digest('hex')}`;
-        await redis.client.del(key, `${key}:block`);
-      }
-    },
+    clearIpQuotas: () => clearLoopbackQuotas(redis),
     async close() {
       try {
         const restaurants = await db

@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { appConfig, clientConfig, corsConfig, logConfig } from './app.config';
+import { appConfig, corsConfig, logConfig } from './app.config';
 import { authConfig } from './auth.config';
 import { AppConfigService } from './config.service';
 import { databaseConfig } from './database.config';
@@ -25,7 +25,6 @@ import throttlingConfig from './throttling.config';
         throttlingConfig,
         corsConfig,
         logConfig,
-        clientConfig,
       ],
     }),
   ],

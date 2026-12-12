@@ -33,7 +33,6 @@ function profileValues(profile: LocalProfile, directory: string): Record<string,
     CORS_METHODS: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     CORS_ALLOWED_HEADERS: 'Content-Type,Accept,Authorization,X-Requested-With,X-Correlation-ID',
     CORS_CREDENTIALS: 'true',
-    CLIENT_URL: 'http://localhost:4028',
     EMAIL_TRANSPORT: 'inbox',
     EMAIL_FROM: 'no-reply@omnidine.test',
     SMTP_HOST: '127.0.0.1',
@@ -50,10 +49,6 @@ function profileValues(profile: LocalProfile, directory: string): Record<string,
     THROTTLE_DEFAULT_LIMIT: '1200',
     THROTTLE_DEFAULT_BLOCK_DURATION: '0',
     LOG_LEVEL: 'info',
-    LOG_DIR: `${runtime}/logs`,
-    LOG_FILE_NAME: 'app',
-    LOG_MAX_SIZE_MB: '5',
-    LOG_MAX_FILES_DAYS: '7',
     OMNIDINE_OUTPUT_DIR: runtime,
   };
 }
@@ -92,7 +87,6 @@ export async function setupEnvironment(argv: readonly string[]): Promise<void> {
   }
   for (const profile of ['demo', 'test'] as const) {
     const values = profileValues(profile, actualDirectory);
-    await externalEnvironmentDirectory(values.LOG_DIR);
     await externalEnvironmentDirectory(values.UPLOAD_DESTINATION);
     const content = Object.entries(values)
       .map(([key, value]) => `${key}=${serializeValue(value)}`)

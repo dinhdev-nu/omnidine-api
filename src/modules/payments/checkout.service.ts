@@ -137,9 +137,15 @@ export class CheckoutService {
     );
     const replay = async (session?: ClientSession) => {
       // A committed key never bypasses current tenant access, including archived Owner history.
-      const access = await this.access.resolve(actor, restaurantId, ['payments:read'], session);
+      const { context: access, restaurant } = await this.access.resolveWithRestaurant(
+        actor,
+        restaurantId,
+        ['payments:read'],
+        session,
+      );
       const payment = await this.payments.findByKeyInRestaurant(restaurantId, key, session);
       return {
+        restaurant,
         role: access.role,
         response: payment
           ? await this.fromExisting(payment, restaurantId, orderId, fingerprint, session)
@@ -154,7 +160,7 @@ export class CheckoutService {
         const number = paymentNumber(now);
         return await this.transactions.run(async (session) => {
           // The driver may retry this callback after another request has completed the Order.
-          const { role, response: existing } = await replay(session);
+          const { role, restaurant, response: existing } = await replay(session);
           if (existing) return existing;
           const order = await this.orders.findByIdInRestaurant(orderId, restaurantId, session);
           if (!order) throw missing();
@@ -176,8 +182,6 @@ export class CheckoutService {
               reason: 'INSUFFICIENT_CASH',
             });
 
-          const restaurant = await this.restaurants.findById(restaurantId, session);
-          if (!restaurant) throw missing();
           if (
             restaurant.deleted_at !== null ||
             !(await this.restaurants.touchActive(restaurantId, session))

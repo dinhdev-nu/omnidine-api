@@ -6,8 +6,6 @@ import {
   UseGuards,
   UseInterceptors,
   UploadedFile,
-  UploadedFiles,
-  Body,
   ForbiddenException,
 } from '@nestjs/common';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
@@ -23,13 +21,13 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { AppConfigService } from 'src/config/config.service';
 import { ApiExceptionFilter } from 'src/infrastructure/http/filters/api-exception.filter';
-import {
-  BoundedMultipartInterceptor,
-  MULTIPART_BODY_LIMIT,
-  MULTIPART_FILE_LIMIT,
-} from 'src/infrastructure/http/interceptors/bounded-multipart.interceptor';
+import { BoundedMultipartInterceptor } from 'src/infrastructure/http/interceptors/bounded-multipart.interceptor';
 import { ResponseEnvelopeInterceptor } from 'src/infrastructure/http/interceptors/response-envelope.interceptor';
 import { CorrelationIdMiddleware } from 'src/infrastructure/http/middleware/correlation-id.middleware';
+import {
+  MULTIPART_BODY_LIMIT,
+  MULTIPART_FILE_LIMIT,
+} from 'src/infrastructure/http/multipart-byte-limit.transform';
 import { AppLoggerService } from 'src/infrastructure/logging/logger.service';
 
 const BOUNDARY = 'omnidine-foundation-multipart';
@@ -56,40 +54,20 @@ class AsyncUploadGuard implements CanActivate {
 
 @Controller('multipart')
 @UseGuards(AsyncUploadGuard)
+@UseInterceptors(BoundedMultipartInterceptor)
 class MultipartController {
   @Post('single')
   @HttpCode(200)
-  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['description']))
-  async single(
-    @UploadedFile() file: Express.Multer.File,
-    @Body('description') description: unknown,
-  ) {
+  async single(@UploadedFile() file: Express.Multer.File) {
     const contents = await readFile(file.path);
     service(file.path);
-    return { size: file.size, bytes: contents.length, description };
-  }
-
-  @Post('multiple')
-  @HttpCode(200)
-  @UseInterceptors(BoundedMultipartInterceptor('files', 10, true))
-  multiple(@UploadedFiles() files: Express.Multer.File[]) {
-    service(files.map((file) => file.path));
-    return { sizes: files.map((file) => file.size) };
+    return { size: file.size, bytes: contents.length };
   }
 
   @Post('failure')
-  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['description']))
   failure(@UploadedFile() file: Express.Multer.File): never {
     service(file.path);
     throw new ForbiddenException();
-  }
-
-  @Post('replace')
-  @HttpCode(200)
-  @UseInterceptors(BoundedMultipartInterceptor('file', 1, false, ['imgUrl']))
-  replace(@UploadedFile() file: Express.Multer.File, @Body('imgUrl') imgUrl: unknown) {
-    service(file.path);
-    return { size: file.size, imgUrl };
   }
 }
 
@@ -316,85 +294,37 @@ describe('bounded multipart parser over real chunked HTTP', () => {
     expect(service).toHaveBeenCalledTimes(1);
   });
 
-  it('counts fields and framing together with file bytes against the 6 MiB cap', async () => {
-    const body = multipart([
-      { name: 'file', filename: 'first.png', content: Buffer.alloc(4 * 1024 * 1024) },
-      { name: 'description', content: Buffer.alloc(2 * 1024 * 1024, 'x') },
+  const file = { name: 'file', filename: 'tiny.png', content: Buffer.from('abcd') };
+  const extra = { name: 'extra', content: Buffer.from('text') };
+
+  it.each([0, 1])('counts framing and epilogue at 6 MiB plus %i bytes', async (over) => {
+    // The parser ignores the epilogue, but the body limit must count every byte on the wire.
+    const form = multipart([file]);
+    const body = Buffer.concat([
+      form,
+      Buffer.alloc(MULTIPART_BODY_LIMIT + over - form.length, 'x'),
     ]);
-    expect(body.length).toBeGreaterThan(MULTIPART_BODY_LIMIT);
     const result = await chunkedRequest(new URL('/multipart/single', baseUrl), body);
-    expect(result).toMatchObject({
-      status: 413,
-      body: { details: { reason: 'PAYLOAD_TOO_LARGE' } },
-    });
-    expect(service).not.toHaveBeenCalled();
+    if (over === 0) {
+      expect(result).toMatchObject({ status: 200, body: { data: { size: 4, bytes: 4 } } });
+      expect(service).toHaveBeenCalledTimes(1);
+    } else {
+      expect(result).toMatchObject({
+        status: 413,
+        body: { details: { reason: 'PAYLOAD_TOO_LARGE' } },
+      });
+      expect(service).not.toHaveBeenCalled();
+    }
   });
 
-  it('caps multiple files collectively even when each file is below 5 MiB', async () => {
-    const result = await chunkedRequest(
-      new URL('/multipart/multiple', baseUrl),
-      multipart([
-        { name: 'files', filename: 'one.png', content: Buffer.alloc(3 * 1024 * 1024) },
-        { name: 'files', filename: 'two.png', content: Buffer.alloc(3 * 1024 * 1024) },
-      ]),
-    );
-    expect(result).toMatchObject({
-      status: 413,
-      body: { details: { reason: 'PAYLOAD_TOO_LARGE' } },
-    });
-    expect(service).not.toHaveBeenCalled();
-  });
-
-  it('accepts exact 6 MiB including framing, and one more byte fails', async () => {
-    const parts = [
-      { name: 'file', filename: 'small.png', content: Buffer.from('abcd') },
-      { name: 'description', content: Buffer.alloc(0) },
-    ];
-    const emptyLength = multipart(parts).length;
-    parts[1].content = Buffer.alloc(MULTIPART_BODY_LIMIT - emptyLength, 'x');
-    const exact = multipart(parts);
-    expect(exact.length).toBe(MULTIPART_BODY_LIMIT);
-    expect(await chunkedRequest(new URL('/multipart/single', baseUrl), exact)).toMatchObject({
-      status: 200,
-    });
+  it('cleans the temporary file after handler failure', async () => {
+    const result = await chunkedRequest(new URL('/multipart/failure', baseUrl), multipart([file]));
+    expect(result.status).toBe(403);
     expect(service).toHaveBeenCalledTimes(1);
-    service.mockClear();
-    parts[1].content = Buffer.alloc(MULTIPART_BODY_LIMIT - emptyLength + 1, 'x');
-    expect(
-      await chunkedRequest(new URL('/multipart/single', baseUrl), multipart(parts)),
-    ).toMatchObject({ status: 413 });
-    expect(service).not.toHaveBeenCalled();
-  });
-
-  it('retains fields and multiple-file shapes and cleans files after handler failure', async () => {
-    const small = multipart([
-      { name: 'file', filename: 'small.png', content: Buffer.from('abcd') },
-      { name: 'description', content: Buffer.from('field value') },
-    ]);
-    expect(await chunkedRequest(new URL('/multipart/single', baseUrl), small)).toMatchObject({
-      status: 200,
-      body: { data: { description: 'field value' } },
-    });
-    expect(
-      await chunkedRequest(
-        new URL('/multipart/multiple', baseUrl),
-        multipart([
-          { name: 'files', filename: 'one.png', content: Buffer.from('abcd') },
-          { name: 'files', filename: 'two.png', content: Buffer.from('efgh') },
-        ]),
-      ),
-    ).toMatchObject({ status: 200, body: { data: { sizes: [4, 4] } } });
-    expect(await chunkedRequest(new URL('/multipart/failure', baseUrl), small)).toMatchObject({
-      status: 403,
-    });
-    expect(service).toHaveBeenCalledTimes(3);
   });
 
   it('does not create temporary files for malformed multipart or denied requests', async () => {
-    const body = multipart(
-      [{ name: 'file', filename: 'small.png', content: Buffer.from('abcd') }],
-      false,
-    );
+    const body = multipart([file], false);
     expect(await chunkedRequest(new URL('/multipart/single', baseUrl), body)).toMatchObject({
       status: 400,
     });
@@ -406,43 +336,19 @@ describe('bounded multipart parser over real chunked HTTP', () => {
     expect(service).not.toHaveBeenCalled();
   });
 
-  it('preserves the legacy replace scalar field and rejects duplicate scalars without accumulation', async () => {
-    const file = { name: 'file', filename: 'small.png', content: Buffer.from('abcd') };
-    const imgUrl = { name: 'imgUrl', content: Buffer.from('https://example.test/old.png') };
-    expect(
-      await chunkedRequest(new URL('/multipart/replace', baseUrl), multipart([file, imgUrl])),
-    ).toMatchObject({
-      status: 200,
-      body: { data: { size: 4, imgUrl: 'https://example.test/old.png' } },
-    });
-    service.mockClear();
-    const duplicateFields = Array.from({ length: 256 }, () => imgUrl);
-    const result = await chunkedRequest(
-      new URL('/multipart/replace', baseUrl),
-      multipart([file, ...duplicateFields]),
-    );
+  it.each([
+    { reason: 'missing file', parts: [] },
+    { reason: 'empty file', parts: [{ ...file, content: Buffer.alloc(0) }] },
+    { reason: 'wrong file name', parts: [{ ...file, name: 'other' }] },
+    { reason: 'duplicate file', parts: [file, file] },
+    { reason: 'field before file', parts: [extra, file] },
+    { reason: 'field after file', parts: [file, extra] },
+  ])('rejects $reason before calling the handler', async ({ parts }) => {
+    const result = await chunkedRequest(new URL('/multipart/single', baseUrl), multipart(parts));
     expect(result).toMatchObject({
       status: 400,
       body: { errorCode: 'VALIDATION_001', details: { reason: 'INVALID_PAYLOAD' } },
     });
-    expect(service).not.toHaveBeenCalled();
-  });
-
-  it('rejects text fields on a file-only route and excess file parts before service writes', async () => {
-    const files = Array.from({ length: 11 }, (_, index) => ({
-      name: 'files',
-      filename: `${index}.png`,
-      content: Buffer.from('abcd'),
-    }));
-    expect(
-      await chunkedRequest(new URL('/multipart/multiple', baseUrl), multipart(files)),
-    ).toMatchObject({ status: 400 });
-    expect(
-      await chunkedRequest(
-        new URL('/multipart/multiple', baseUrl),
-        multipart([{ name: 'description', content: Buffer.from('unknown') }]),
-      ),
-    ).toMatchObject({ status: 400 });
     expect(service).not.toHaveBeenCalled();
   });
 });

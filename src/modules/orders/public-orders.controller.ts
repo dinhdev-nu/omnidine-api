@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, Post, Res, UseGuards } from '@nestjs/common
 import type { Response } from 'express';
 import { Public } from 'src/infrastructure/http/decorators/public.decorator';
 import { NoQueryGuard } from 'src/infrastructure/http/guards/no-query.guard';
+import { ThrottleCustom } from 'src/infrastructure/throttling/throttle-custom.decorator';
 import { CreateQrOrderDto } from './dto/create-qr-order.dto';
 import { OrderCreationService } from './services/order-creation.service';
 import type { QrCreateResponse } from './services/order-creation.service';
@@ -14,6 +15,7 @@ export class PublicOrdersController {
 
   @Post()
   @HttpCode(201)
+  @ThrottleCustom('public-order', { limit: 20, ttl: 60_000 })
   async create(
     @Body() dto: CreateQrOrderDto,
     @Res({ passthrough: true }) response: Response,

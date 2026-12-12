@@ -7,11 +7,10 @@ import {
   reportCommandFailure,
 } from './local-environment';
 
-export async function runLocal(
-  argv: readonly string[],
-  testEnvironment = false,
-  suite: 'environment' | 'integration' | 'e2e' = 'environment',
-): Promise<void> {
+async function runLocal([mode, ...argv]: readonly string[]): Promise<void> {
+  if (!['api', 'environment', 'integration', 'e2e', 'performance'].includes(mode))
+    throw new Error('Choose api, environment, integration, e2e or performance.');
+  const testEnvironment = mode !== 'api';
   const options = parseLocalArguments(argv);
   if (testEnvironment && options.profile !== 'test')
     throw new Error('Environment tests require the test profile.');
@@ -28,15 +27,18 @@ export async function runLocal(
   if (!outputDirectory || !isAbsolute(outputDirectory))
     throw new Error('OMNIDINE_OUTPUT_DIR must be an absolute directory outside the repository.');
   const actualOutput = await externalEnvironmentDirectory(outputDirectory);
-  const logDirectory = await externalEnvironmentDirectory(join(actualOutput, 'logs'));
   const uploadDirectory = await externalEnvironmentDirectory(join(actualOutput, 'uploads'));
   const cacheDirectory = await externalEnvironmentDirectory(join(actualOutput, 'jest-cache'));
   const args = testEnvironment
     ? [
         require.resolve('jest/bin/jest'),
         '--config',
-        suite === 'environment' ? 'test/jest-environment.json' : 'jest.config.ts',
-        ...(suite === 'environment' ? [] : ['--selectProjects', suite]),
+        'jest.config.ts',
+        '--selectProjects',
+        mode === 'environment' ? 'integration' : mode,
+        ...(mode === 'environment'
+          ? ['--runTestsByPath', 'test/integration/environment.spec.ts']
+          : []),
         '--runInBand',
         '--cacheDirectory',
         cacheDirectory,
@@ -47,7 +49,6 @@ export async function runLocal(
     env: {
       ...process.env,
       ...environment.values,
-      LOG_DIR: logDirectory,
       UPLOAD_DESTINATION: uploadDirectory,
       OMNIDINE_ENV_FILE: environment.envFile,
     },

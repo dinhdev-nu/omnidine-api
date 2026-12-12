@@ -22,6 +22,32 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
     if (state) await state.close();
   });
 
+  it('limits public creation to 20 requests per IP per minute without claiming another table', async () => {
+    const scenario = await state.scenario();
+    const requestId = randomUUID();
+    for (let index = 0; index < 20; index++) {
+      const result = await state.qr(scenario, { request_id: requestId });
+      expect(result.status).toBe(index === 0 ? 201 : 200);
+    }
+    const table = await state.table(scenario.owner, scenario.restaurantId);
+    const limited = await state.qr(scenario, { qr_code: table.qr_code });
+    expect(limited.status).toBe(429);
+    expect(limited.body.errorCode).toBe('RATELIMIT_001');
+    expect(Number(limited.retryAfter)).toBeGreaterThan(0);
+    expect(Number(limited.retryAfter)).toBeLessThanOrEqual(60);
+    const current = await state.request(
+      `/restaurants/${scenario.restaurantId}/tables/${string(table.id)}`,
+      undefined,
+      { token: scenario.owner.token },
+    );
+    expect(current.data).toMatchObject({ status: 'available', active_order_id: null });
+    expect(
+      await state.db.collection('orders').countDocuments({
+        restaurant_id: new Types.ObjectId(scenario.restaurantId),
+      }),
+    ).toBe(1);
+  });
+
   it('creates POS dine-in and takeaway from server snapshots and QR as pending with a public acknowledgment', async () => {
     const scenario = await state.scenario({ tax_rate: 0.08, service_charge_rate: 0.05 });
     const takeaway = await state.pos(scenario, { customer_name: 'Guest', customer_phone: null });
