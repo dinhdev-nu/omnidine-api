@@ -201,7 +201,14 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
     expect(replay.status).toBe(200);
     expect(replay.data).toEqual({ acknowledgment: ack, idempotent: true });
     expect((await state.qr(scenario, { ...input, notes: 'Changed' })).status).toBe(409);
-    expect((await state.qr(scenario, { qr_code: input.qr_code })).status).toBe(404);
+    for (const qrCode of [input.qr_code, randomUUID()]) {
+      const invalid = await state.qr(scenario, { qr_code: qrCode });
+      expect(invalid.status).toBe(404);
+      expect(invalid.body).toMatchObject({
+        errorCode: 'RESOURCE_001',
+        details: { reason: 'QR_INVALID' },
+      });
+    }
     const table = await state.request(
       `/restaurants/${scenario.restaurantId}/tables/${string(scenario.table.id)}`,
       undefined,
@@ -386,7 +393,9 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
       { method: 'PATCH', token: scenario.owner.token },
     );
     expect((await state.pos(scenario)).status).toBe(201);
-    expect((await state.qr(scenario)).status).toBe(404);
+    const hidden = await state.qr(scenario);
+    expect(hidden.status).toBe(404);
+    expect(hidden.body.details).toMatchObject({ reason: 'NOT_FOUND' });
     await state.request(
       `/restaurants/${scenario.restaurantId}/publish`,
       { is_published: true },
