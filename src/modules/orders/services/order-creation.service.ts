@@ -194,7 +194,10 @@ export class OrderCreationService {
           const existing = await replay(session);
           if (existing) return existing;
           const table = await this.tables.findByQr(qrCode, session);
-          if (!table) throw missing();
+          if (!table)
+            throw new ApiException(404, ERROR_CODES.NOT_FOUND, 'Table QR not found.', {
+              reason: 'QR_INVALID',
+            });
           const scopedRequest = await this.orders.findByRequestInRestaurant(
             table.restaurant_id,
             requestId,
