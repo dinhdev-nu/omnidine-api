@@ -1,7 +1,7 @@
 import { APP_CURRENCY } from 'src/config/business.constants';
 import type { OrderRecord } from '../persistence/order.schema';
 
-export interface OrderItemResponse {
+interface OrderItemResponse {
   id: string;
   menu_item_id: string;
   item_name: string;

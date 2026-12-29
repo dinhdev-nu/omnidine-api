@@ -7,7 +7,7 @@ import type { TableStatus } from '../table.constants';
 import { Table } from './table.schema';
 import type { TableRecord } from './table.schema';
 
-export interface TableMetadata {
+interface TableMetadata {
   table_number?: string;
   name?: string | null;
   capacity?: number;

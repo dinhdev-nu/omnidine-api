@@ -1,4 +1,4 @@
-export type OrderingReason =
+type OrderingReason =
   | 'unpublished'
   | 'suspended'
   | 'owner_closed'

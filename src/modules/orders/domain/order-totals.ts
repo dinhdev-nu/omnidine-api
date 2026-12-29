@@ -7,7 +7,7 @@ import {
 } from '../order.constants';
 import type { OrderDiscountType, OrderItemStatus } from '../order.constants';
 
-export interface OrderMoneyItem {
+interface OrderMoneyItem {
   readonly unitPrice: number;
   readonly quantity: number;
   readonly status: OrderItemStatus;
@@ -31,7 +31,7 @@ export interface OrderTotals {
   readonly totalAmount: number;
 }
 
-export type OrderTotalsResult =
+type OrderTotalsResult =
   | { readonly allowed: true; readonly totals: OrderTotals }
   | {
       readonly allowed: false;

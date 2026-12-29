@@ -4,7 +4,7 @@ import type { PaymentMethod, PaymentStatus } from './payment.constants';
 import type { PaymentRecord } from './persistence/payment.schema';
 import type { ReceiptRecord } from './persistence/receipt.schema';
 
-export type ReceiptResponse = Omit<ReceiptSnapshot<string>, 'processed_at'> & {
+type ReceiptResponse = Omit<ReceiptSnapshot<string>, 'processed_at'> & {
   processed_at: string;
 };
 

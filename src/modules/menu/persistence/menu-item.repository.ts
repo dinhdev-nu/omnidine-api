@@ -7,7 +7,7 @@ import type { MenuArchivedFilter } from '../menu.constants';
 import { MenuItem } from './menu-item.schema';
 import type { MenuItemRecord } from './menu-item.schema';
 
-export interface MenuItemChanges {
+interface MenuItemChanges {
   categoryId?: Types.ObjectId;
   name?: string;
   description?: string | null;

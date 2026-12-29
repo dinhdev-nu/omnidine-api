@@ -34,7 +34,7 @@ export type OrderMutationChanges = Partial<
   >
 >;
 
-export interface OrderListQuery {
+interface OrderListQuery {
   page: number;
   limit: number;
   status?: OrderStatus;

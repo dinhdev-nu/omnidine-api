@@ -3,7 +3,7 @@ import type { UserRecord } from 'src/modules/users/persistence/user.schema';
 import type { MembershipStatus } from './membership.constants';
 import type { MembershipRecord } from './persistence/membership.schema';
 
-export interface UserSummaryResponse {
+interface UserSummaryResponse {
   id: string;
   email: string;
   full_name: string;
@@ -24,7 +24,7 @@ export interface MembershipResponse {
   updated_at: string;
 }
 
-export interface InvitationResponse {
+interface InvitationResponse {
   membership: MembershipResponse;
   restaurant: { id: string; name: string; slug: string };
   inviter: UserSummaryResponse;
