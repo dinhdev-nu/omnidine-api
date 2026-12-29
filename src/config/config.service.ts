@@ -22,7 +22,10 @@ export class AppConfigService {
     return {
       origin: cors.origin.split(',').map((value) => value.trim()),
       methods: cors.methods.split(',').map((value) => value.trim()),
-      allowedHeaders: cors.allowedHeaders.split(',').map((value) => value.trim()),
+      allowedHeaders: [
+        ...cors.allowedHeaders.split(',').map((value) => value.trim()),
+        'X-Order-Quote',
+      ],
       credentials: cors.credentials === 'true',
     };
   }

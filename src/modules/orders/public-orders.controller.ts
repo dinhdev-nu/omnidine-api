@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Headers, HttpCode, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { Public } from 'src/infrastructure/http/decorators/public.decorator';
 import { NoQueryGuard } from 'src/infrastructure/http/guards/no-query.guard';
@@ -19,8 +19,9 @@ export class PublicOrdersController {
   async create(
     @Body() dto: CreateQrOrderDto,
     @Res({ passthrough: true }) response: Response,
+    @Headers('x-order-quote') quote?: string,
   ): Promise<QrCreateResponse> {
-    const result = await this.creation.createQr(dto);
+    const result = await this.creation.createQr(dto, quote);
     response.status(result.idempotent ? 200 : 201);
     return result;
   }

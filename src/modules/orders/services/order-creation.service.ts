@@ -17,6 +17,7 @@ import { fingerprintPosOrder, fingerprintQrOrder, hashQrToken } from '../domain/
 import type { OrderFingerprintItem } from '../domain/order-fingerprint';
 import { calculateOrderTotals } from '../domain/order-totals';
 import type { OrderTotals } from '../domain/order-totals';
+import { matchesOrderQuote } from '../domain/order-quote';
 import type { CreatePosOrderDto } from '../dto/create-pos-order.dto';
 import type { CreateQrOrderDto } from '../dto/create-qr-order.dto';
 import { toOrderResponse, toPublicOrderAcknowledgment } from '../mappers/order-response.mapper';
@@ -85,6 +86,7 @@ export class OrderCreationService {
     actor: AuthActor,
     restaurantId: Types.ObjectId,
     dto: CreatePosOrderDto,
+    quote?: string,
   ): Promise<PosCreateResponse> {
     const fingerprint = fingerprintPosOrder({
       actorId: actor.userId,
@@ -135,6 +137,7 @@ export class OrderCreationService {
           }
           this.receiving(restaurant, table, 'pos');
           const items = await this.snapshots(dto.items, restaurantId, now, session);
+          if (!matchesOrderQuote(quote, restaurant, items)) throw conflict('QUOTE_CHANGED');
           const totals = this.totals(items, restaurant);
           if (
             table &&
@@ -167,7 +170,7 @@ export class OrderCreationService {
     );
   }
 
-  async createQr(dto: CreateQrOrderDto): Promise<QrCreateResponse> {
+  async createQr(dto: CreateQrOrderDto, quote?: string): Promise<QrCreateResponse> {
     const qrCode = dto.qr_code.toLowerCase();
     const requestId = dto.request_id.toLowerCase();
     const tokenHash = hashQrToken(qrCode);
@@ -210,6 +213,7 @@ export class OrderCreationService {
           if (!(await this.restaurants.touchActive(restaurant._id, session))) throw missing();
           this.receiving(restaurant, table, 'qr');
           const items = await this.snapshots(dto.items, restaurant._id, now, session);
+          if (!matchesOrderQuote(quote, restaurant, items)) throw conflict('QUOTE_CHANGED');
           const totals = this.totals(items, restaurant);
           if (!(await this.tables.claimAvailableTable(table._id, restaurant._id, id, session)))
             throw conflict('TABLE_BUSY');
