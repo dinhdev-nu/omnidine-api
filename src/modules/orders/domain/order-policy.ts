@@ -13,7 +13,7 @@ import type {
   OrderStatus,
 } from '../order.constants';
 
-export interface OrderPolicyItem {
+interface OrderPolicyItem {
   readonly status: OrderItemStatus;
   readonly quantity: number;
 }
@@ -34,7 +34,7 @@ export interface OrderAvailabilityContext {
   readonly isSaleable: boolean;
 }
 
-export type OrderPolicyReason =
+type OrderPolicyReason =
   | 'FORBIDDEN'
   | 'ORDER_CLOSED'
   | 'ORDER_PAID'

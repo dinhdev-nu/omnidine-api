@@ -38,14 +38,14 @@ export interface MenuItemPageResponse {
   pagination: CategoryPageResponse['pagination'];
 }
 
-export interface PublicCategoryResponse {
+interface PublicCategoryResponse {
   id: string;
   name: string;
   description: string | null;
   sort_order: number;
 }
 
-export interface PublicMenuItemResponse {
+interface PublicMenuItemResponse {
   id: string;
   category_id: string;
   name: string;

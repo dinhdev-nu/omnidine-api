@@ -19,7 +19,7 @@ export interface RestaurantProfileChanges {
   serviceChargeRate?: number;
 }
 
-export interface RestaurantRecordsPage {
+interface RestaurantRecordsPage {
   records: RestaurantRecord[];
   total: number;
 }

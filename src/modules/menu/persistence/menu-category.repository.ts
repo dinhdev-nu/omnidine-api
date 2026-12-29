@@ -6,7 +6,7 @@ import type { ClientSession, FilterQuery } from 'mongoose';
 import { MenuCategory } from './menu-category.schema';
 import type { MenuCategoryRecord } from './menu-category.schema';
 
-export interface CategoryChanges {
+interface CategoryChanges {
   name?: string;
   description?: string | null;
   sortOrder?: number;

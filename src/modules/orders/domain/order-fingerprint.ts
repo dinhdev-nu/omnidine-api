@@ -18,7 +18,7 @@ export interface PosOrderFingerprintInput {
   readonly customerPhone?: string | null;
 }
 
-export interface QrOrderFingerprintInput {
+interface QrOrderFingerprintInput {
   readonly qrCode: string;
   readonly items: readonly OrderFingerprintItem[];
   readonly notes?: string | null;

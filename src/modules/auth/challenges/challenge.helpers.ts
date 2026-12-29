@@ -24,7 +24,7 @@ export type ChallengeVerificationFailure =
   | { readonly status: 'attempts_exceeded' }
   | { readonly status: 'expired' };
 
-export interface ResetSessionReference {
+interface ResetSessionReference {
   readonly challengeId: string;
   readonly emailDigest: string;
 }

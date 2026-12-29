@@ -1,4 +1,4 @@
-export type ImageMimeType = 'image/jpeg' | 'image/png' | 'image/webp';
+type ImageMimeType = 'image/jpeg' | 'image/png' | 'image/webp';
 
 function startsWith(bytes: Uint8Array, signature: readonly number[], offset = 0): boolean {
   return signature.every((value, index) => bytes[offset + index] === value);

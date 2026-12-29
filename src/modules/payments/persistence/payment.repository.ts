@@ -9,9 +9,9 @@ import type { PaymentMethod } from '../payment.constants';
 import { Payment } from './payment.schema';
 import type { PaymentRecord } from './payment.schema';
 
-export type PaymentInsert = PaymentRecord;
+type PaymentInsert = PaymentRecord;
 
-export interface PaymentListQuery {
+interface PaymentListQuery {
   page: number;
   limit: number;
   orderId?: Types.ObjectId;
