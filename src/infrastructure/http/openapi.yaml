@@ -1624,7 +1624,8 @@ paths:
       x-requirements:
         - FR-ORDER-02
         - NFR-02
-      parameters: []
+      parameters:
+        - $ref: '#/components/parameters/OrderQuote'
       responses:
         '200':
           description: Replay đúng key/QR binding/payload; trả acknowledgment gốc, không tạo Order hoặc sửa Table.
@@ -3079,6 +3080,7 @@ paths:
         - FR-TABLE-02
         - NFR-02
       parameters:
+        - $ref: '#/components/parameters/OrderQuote'
         - name: restaurantId
           in: path
           required: true
@@ -3613,6 +3615,7 @@ paths:
       x-requirements:
         - FR-ORDER-04
       parameters:
+        - $ref: '#/components/parameters/OrderQuote'
         - name: restaurantId
           in: path
           required: true
@@ -4881,6 +4884,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Probe'
 components:
+  parameters:
+    OrderQuote:
+      in: header
+      name: X-Order-Quote
+      required: false
+      description: >-
+        Báo giá người dùng đã xem gồm thuế và phí theo phần triệu (8% = 80000), sau đó là đơn giá VND
+        từng dòng theo thứ tự items, phân cách bằng dấu phẩy. Khi thêm món dùng tỷ lệ của đơn cũ.
+        Chỉ dùng để so khớp với giá máy chủ. Sai khác trả 409 QUOTE_CHANGED trước khi ghi.
+        Phát lại đơn đã tạo luôn trả kết quả ban đầu.
+      schema:
+        type: string
+        example: '80000,0,65000'
   securitySchemes:
     BearerAuth:
       type: http

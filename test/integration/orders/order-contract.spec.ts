@@ -39,6 +39,34 @@ describe('Order HTTP contracts, tenant authorization and query boundaries', () =
     }
   });
 
+  it('guards QR, POS and additions against stale quotes without breaking replay', async () => {
+    const scenario = await state.scenario({ tax_rate: 0.08, service_charge_rate: 0.02 });
+    const path = `/restaurants/${scenario.restaurantId}/orders`;
+    const token = scenario.owner.token;
+    const items = [{ menu_item_id: scenario.menuItem.id, quantity: 1 }];
+    const qr = { items, qr_code: scenario.table.qr_code, request_id: randomUUID() };
+    const pos = { items, order_type: 'takeaway', request_id: randomUUID() };
+    const stale = { 'X-Order-Quote': '80000,20000,9999' };
+    const headers = { 'X-Order-Quote': '80000,20000,10000' };
+    const blocked = await state.request('/public/orders', qr, { headers: stale });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.details).toMatchObject({ reason: 'QUOTE_CHANGED' });
+    expect(
+      (await state.request(path, pos, { token, headers: { 'X-Order-Quote': '0,20000,10000' } }))
+        .status,
+    ).toBe(409);
+    expect((await state.request('/public/orders', qr, { headers })).status).toBe(201);
+    expect((await state.request('/public/orders', qr, { headers: stale })).status).toBe(200);
+    const created = await state.request(path, pos, { token, headers });
+    expect(created.status).toBe(201);
+    expect((await state.request(path, pos, { token, headers: stale })).status).toBe(200);
+    const order = record(created.data.order);
+    const append = `${path}/${string(order.id)}/items`;
+    const body = { items, expected_version: 0 };
+    expect((await state.request(append, body, { token, headers: stale })).status).toBe(409);
+    expect((await state.request(append, body, { token, headers })).status).toBe(200);
+  });
+
   it('rejects invalid create payloads, request unions and client-owned state before persistence', async () => {
     const scenario = await state.scenario();
     const line = { menu_item_id: scenario.menuItem.id, quantity: 1 };

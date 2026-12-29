@@ -7,7 +7,7 @@ import { checkExchange } from './openapi-contract';
 export type TestRequest = (
   path: string,
   body?: unknown,
-  options?: { method?: string; token?: string | null },
+  options?: { method?: string; token?: string | null; headers?: Record<string, string> },
 ) => Promise<AuthHttpResult>;
 
 export function createTestRequest(
@@ -26,6 +26,7 @@ export function createTestRequest(
     const response = await fetch(url + path, {
       method,
       headers: {
+        ...options.headers,
         Connection: 'close',
         'Content-Type': 'application/json',
         Origin: origin,

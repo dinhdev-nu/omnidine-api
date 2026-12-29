@@ -21,6 +21,7 @@ import {
 } from '../domain/order-policy';
 import type { OrderPolicyContext, OrderPolicyResult } from '../domain/order-policy';
 import { calculateOrderTotals } from '../domain/order-totals';
+import { matchesOrderQuote } from '../domain/order-quote';
 import type { AddOrderItemsDto } from '../dto/add-order-items.dto';
 import type { CancelOrderDto } from '../dto/cancel-order.dto';
 import type { ConfirmOrderDto } from '../dto/confirm-order.dto';
@@ -135,6 +136,7 @@ export class OrderMutationService {
     restaurantId: Types.ObjectId,
     orderId: Types.ObjectId,
     dto: AddOrderItemsDto,
+    quote?: string,
   ): Promise<OrderResponse> {
     return this.mutate(actor, restaurantId, orderId, dto.expected_version, async (context) => {
       requirePolicy(
@@ -172,6 +174,7 @@ export class OrderMutationService {
           updated_at: now,
         };
       });
+      if (!matchesOrderQuote(quote, context.order, additions)) throw conflict('QUOTE_CHANGED');
       const items = [...context.order.items, ...additions];
       return { items, ...totalsChanges(context.order, items) };
     });

@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   Param,
   Patch,
@@ -50,8 +51,9 @@ export class OrdersController {
     @Param('restaurantId', ObjectIdPipe) restaurantId: Types.ObjectId,
     @Body() dto: CreatePosOrderDto,
     @Res({ passthrough: true }) response: Response,
+    @Headers('x-order-quote') quote?: string,
   ): Promise<PosCreateResponse> {
-    const result = await this.creation.createPos(actor, restaurantId, dto);
+    const result = await this.creation.createPos(actor, restaurantId, dto, quote);
     response.status(result.idempotent ? 200 : 201);
     return result;
   }
@@ -98,8 +100,9 @@ export class OrdersController {
     @Param('restaurantId', ObjectIdPipe) restaurantId: Types.ObjectId,
     @Param('orderId', ObjectIdPipe) orderId: Types.ObjectId,
     @Body() dto: AddOrderItemsDto,
+    @Headers('x-order-quote') quote?: string,
   ): Promise<OrderResponse> {
-    return this.mutation.addItems(actor, restaurantId, orderId, dto);
+    return this.mutation.addItems(actor, restaurantId, orderId, dto, quote);
   }
 
   @Patch(':orderId/items/:orderItemId')
