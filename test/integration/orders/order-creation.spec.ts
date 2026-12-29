@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mongo, Types } from 'mongoose';
 import type { ClientSession } from 'mongoose';
+import { AppConfigService } from 'src/config/config.service';
 import { OrderRepository } from 'src/modules/orders/persistence/order.repository';
 import { RestaurantRepository } from 'src/modules/restaurants/persistence/restaurant.repository';
 import { TableRepository } from 'src/modules/tables/persistence/table.repository';
@@ -22,10 +23,14 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
     if (state) await state.close();
   });
 
-  it('limits public creation to 20 requests per IP per minute without claiming another table', async () => {
+  it('applies the configured IP quota to QR creates and replays before claiming another table', async () => {
     const scenario = await state.scenario();
     const requestId = randomUUID();
-    for (let index = 0; index < 20; index++) {
+    const config = state.app.get(AppConfigService);
+    jest
+      .spyOn(config, 'throttler', 'get')
+      .mockReturnValue({ ...config.throttler, public_order_limit: 3, public_order_ttl: 15000 });
+    for (let index = 0; index < 3; index++) {
       const result = await state.qr(scenario, { request_id: requestId });
       expect(result.status).toBe(index === 0 ? 201 : 200);
     }
@@ -34,7 +39,7 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
     expect(limited.status).toBe(429);
     expect(limited.body.errorCode).toBe('RATELIMIT_001');
     expect(Number(limited.retryAfter)).toBeGreaterThan(0);
-    expect(Number(limited.retryAfter)).toBeLessThanOrEqual(60);
+    expect(Number(limited.retryAfter)).toBeLessThanOrEqual(15);
     const current = await state.request(
       `/restaurants/${scenario.restaurantId}/tables/${string(table.id)}`,
       undefined,
@@ -174,6 +179,69 @@ describe('Order creation, snapshots and idempotency through HTTP and Mongo trans
       { token: scenario.owner.token },
     );
     expect(table.data.active_order_id).toBe(newOrder.id);
+  });
+
+  it('keeps QR writes independent across restaurants and releases the next request after an error', async () => {
+    const a = await state.scenario();
+    const b = await state.scenario();
+    const blocked = gate();
+    const queued = gate();
+    const touches = jest
+      .spyOn(state.app.get(RestaurantRepository), 'touchActive')
+      .mockImplementationOnce(async () => {
+        blocked.arrive();
+        await blocked.wait;
+        throw new Error('Simulated failed write');
+      });
+    const first = state.qr(a);
+    await blocked.reached;
+    const tables = state.app.get(TableRepository);
+    const lookup = tables.restaurantForQr.bind(tables);
+    jest.spyOn(tables, 'restaurantForQr').mockImplementationOnce(async (qrCode) => {
+      const id = await lookup(qrCode);
+      queued.arrive();
+      return id;
+    });
+    const second = state.qr(a);
+    try {
+      await queued.reached;
+      expect((await state.qr(b)).status).toBe(201);
+      expect(touches).toHaveBeenCalledTimes(2);
+    } finally {
+      blocked.release();
+      await Promise.all([first, second]);
+    }
+    expect((await first).status).toBe(503);
+    expect((await second).status).toBe(201);
+    expect(
+      await state.db.collection('orders').countDocuments({
+        restaurant_id: new Types.ObjectId(a.restaurantId),
+      }),
+    ).toBe(1);
+  });
+
+  it('revalidates the QR in the transaction if the table code changed after the initial lookup', async () => {
+    const scenario = await state.scenario();
+    const tables = state.app.get(TableRepository);
+    const lookup = tables.restaurantForQr.bind(tables);
+    jest.spyOn(tables, 'restaurantForQr').mockImplementationOnce(async (qrCode) => {
+      const id = await lookup(qrCode);
+      const rotated = await state.request(
+        `/restaurants/${scenario.restaurantId}/tables/${string(scenario.table.id)}/qr`,
+        { expected_qr_code: qrCode },
+        { token: scenario.owner.token },
+      );
+      expect(rotated.status).toBe(200);
+      return id;
+    });
+    const stale = await state.qr(scenario);
+    expect(stale.status).toBe(404);
+    expect(stale.body.details).toMatchObject({ reason: 'QR_INVALID' });
+    expect(
+      await state.db.collection('orders').countDocuments({
+        restaurant_id: new Types.ObjectId(scenario.restaurantId),
+      }),
+    ).toBe(0);
   });
 
   it('replays only the immutable QR acknowledgment after rotate, cancellation and a new table occupant', async () => {

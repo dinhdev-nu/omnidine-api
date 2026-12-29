@@ -319,6 +319,9 @@ describe('Order HTTP contracts, tenant authorization and query boundaries', () =
     for (const query of [
       'date=2026-02-30',
       'date=2026-2-01',
+      'cancelled_date=2026-02-30',
+      'cancelled_date=2026-2-01',
+      'cancelled_date=2026-12-10&cancelled_date=2026-12-11',
       'table_id=bad',
       'request_id=bad',
       'source=pos',

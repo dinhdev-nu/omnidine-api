@@ -3,6 +3,7 @@ import type { OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import type { ClientSession, FilterQuery, mongo } from 'mongoose';
+import { BUSINESS_TIMEZONE } from 'src/config/business.constants';
 import { PAYMENT_STATUS } from '../payment.constants';
 import type { PaymentMethod } from '../payment.constants';
 import { Payment } from './payment.schema';
@@ -19,7 +20,8 @@ export interface PaymentListQuery {
   processedBefore?: Date;
 }
 
-export interface CollectedPaymentTotals {
+interface CollectedPaymentTotals {
+  date: string;
   totalCollected: number;
   cashCollected: number;
   bankCollected: number;
@@ -28,6 +30,7 @@ export interface CollectedPaymentTotals {
 }
 
 interface CollectedPaymentAggregate {
+  _id: string;
   total: mongo.Long | number;
   cash: mongo.Long | number;
   bank: mongo.Long | number;
@@ -126,9 +129,9 @@ export class PaymentRepository implements OnModuleInit {
     start: Date,
     end: Date,
     session: ClientSession,
-  ): Promise<CollectedPaymentTotals> {
+  ): Promise<CollectedPaymentTotals[]> {
     // Sum integer units as int64 so valid safe-integer totals cannot lose a dong to double rounding.
-    const [result] = await this.payments
+    const results = await this.payments
       .aggregate<CollectedPaymentAggregate>([
         {
           $match: {
@@ -162,7 +165,13 @@ export class PaymentRepository implements OnModuleInit {
         },
         {
           $group: {
-            _id: null,
+            _id: {
+              $dateToString: {
+                date: '$processed_at',
+                format: '%Y-%m-%d',
+                timezone: BUSINESS_TIMEZONE,
+              },
+            },
             total: { $sum: { $toLong: '$amount' } },
             cash: {
               $sum: { $toLong: { $cond: [{ $eq: ['$method', 'cash'] }, '$amount', 0] } },
@@ -183,23 +192,18 @@ export class PaymentRepository implements OnModuleInit {
       ])
       .session(session)
       .exec();
-    if (!result)
-      return {
-        totalCollected: 0,
-        cashCollected: 0,
-        bankCollected: 0,
-        paidOrderCount: 0,
-        discountTotal: 0,
+    return results.map((result) => {
+      const totals = {
+        date: result._id,
+        totalCollected: aggregateInteger(result.total),
+        cashCollected: aggregateInteger(result.cash),
+        bankCollected: aggregateInteger(result.bank),
+        paidOrderCount: aggregateInteger(result.count),
+        discountTotal: aggregateInteger(result.discount),
       };
-    const totals = {
-      totalCollected: aggregateInteger(result.total),
-      cashCollected: aggregateInteger(result.cash),
-      bankCollected: aggregateInteger(result.bank),
-      paidOrderCount: aggregateInteger(result.count),
-      discountTotal: aggregateInteger(result.discount),
-    };
-    if (totals.cashCollected + totals.bankCollected !== totals.totalCollected)
-      throw new Error('Collected payment methods do not reconcile.');
-    return totals;
+      if (totals.cashCollected + totals.bankCollected !== totals.totalCollected)
+        throw new Error('Collected payment methods do not reconcile.');
+      return totals;
+    });
   }
 }

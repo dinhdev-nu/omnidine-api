@@ -23,6 +23,8 @@ describe('foundation environment boundary', () => {
       SMTP_PORT: 1025,
       UPLOAD_ENABLED: 'false',
       JWT_ACCESS_TTL: '15m',
+      THROTTLE_PUBLIC_ORDER_TTL: 60_000,
+      THROTTLE_PUBLIC_ORDER_LIMIT: 120,
       THROTTLE_PRIVATE_MUTATION_TTL: 60_000,
       THROTTLE_PRIVATE_MUTATION_LIMIT: 120,
     });
@@ -42,6 +44,8 @@ describe('foundation environment boundary', () => {
     ['PORT', '3000junk'],
     ['REDIS_DB', '-1'],
     ['THROTTLE_LIMIT', '0'],
+    ['THROTTLE_PUBLIC_ORDER_LIMIT', '0'],
+    ['THROTTLE_PUBLIC_ORDER_TTL', '-1'],
     ['THROTTLE_PRIVATE_MUTATION_LIMIT', '0'],
     ['THROTTLE_PRIVATE_MUTATION_TTL', '-1'],
     ['TRUST_PROXY', 'true'],

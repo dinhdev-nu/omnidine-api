@@ -76,8 +76,8 @@ describe('OpenAPI contract on the complete Nest application', () => {
         .replace('{slug}', string(restaurant.slug))
         .replace('{qrCode}', randomUUID())
         .replace(/\{\w+\}/gu, new Types.ObjectId().toHexString());
-      const query = path.endsWith('/reports/daily')
-        ? '?date=2026-12-09&unexpected=1'
+      const query = path.endsWith('/reports')
+        ? '?from=2026-12-09&to=2026-12-09&unexpected=1'
         : '?unexpected=1';
       const roles = record(operation)['x-roles'];
       if (!Array.isArray(roles)) throw new Error(`Missing roles at ${key}.`);

@@ -97,21 +97,27 @@ describe('First sales through the full application and delivered verification em
         },
       },
     ]);
-    const report = await state.request(`${path}/reports/daily?date=${date}`, undefined, {
+    const report = await state.request(`${path}/reports?from=${date}&to=${date}`, undefined, {
       token: owner.token,
     });
     expect(report.status).toBe(200);
     expect(report.data).toEqual({
       restaurant_id: restaurantId,
-      date,
+      from: date,
+      to: date,
       currency: 'VND',
       timezone: 'Asia/Ho_Chi_Minh',
-      total_collected: total,
-      cash_collected: expected.cash,
-      bank_collected: expected.bank,
-      paid_order_count: 1,
-      discount_total: expected.discount,
-      cancelled_order_count: 0,
+      days: [
+        {
+          date,
+          total_collected: total,
+          cash_collected: expected.cash,
+          bank_collected: expected.bank,
+          paid_order_count: 1,
+          discount_total: expected.discount,
+          cancelled_order_count: 0,
+        },
+      ],
     });
   }
 

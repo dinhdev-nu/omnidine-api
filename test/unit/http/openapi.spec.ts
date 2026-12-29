@@ -32,7 +32,7 @@ describe('packaged OpenAPI', () => {
     [{ security: [] }, /expected BearerAuth/],
   ] as const)('rejects invalid operation metadata %j', (change, expected) => {
     const document = loadOpenApiDocument();
-    const report = document.paths['/restaurants/{restaurantId}/reports/daily'].get;
+    const report = document.paths['/restaurants/{restaurantId}/reports'].get;
     if (!report) throw new Error('Missing report operation.');
     Object.assign(report, change);
     expect(() => validateOpenApiDocument(document)).toThrow(expected);

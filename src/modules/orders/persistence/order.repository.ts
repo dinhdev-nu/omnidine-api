@@ -3,6 +3,8 @@ import type { OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import type { ClientSession, FilterQuery } from 'mongoose';
+import { BUSINESS_TIMEZONE } from 'src/config/business.constants';
+import type { ReportPeriod } from 'src/modules/reports/domain/report-period';
 import { ORDER_STATUS } from '../order.constants';
 import type { OrderStatus, OrderType } from '../order.constants';
 import { Order } from './order.schema';
@@ -38,8 +40,8 @@ export interface OrderListQuery {
   status?: OrderStatus;
   orderType?: OrderType;
   tableId?: Types.ObjectId;
-  createdFrom?: Date;
-  createdBefore?: Date;
+  created?: ReportPeriod;
+  cancelled?: ReportPeriod;
   requestId?: string;
 }
 
@@ -62,18 +64,34 @@ export class OrderRepository implements OnModuleInit {
     return order !== null;
   }
 
-  async countCancelledInPeriod(
+  async aggregateCancelledInPeriod(
     restaurantId: Types.ObjectId,
     start: Date,
     end: Date,
     session: ClientSession,
-  ): Promise<number> {
+  ): Promise<{ _id: string; count: number }[]> {
     return this.orders
-      .countDocuments({
-        restaurant_id: restaurantId,
-        status: ORDER_STATUS.CANCELLED,
-        cancelled_at: { $gte: start, $lt: end },
-      })
+      .aggregate<{ _id: string; count: number }>([
+        {
+          $match: {
+            restaurant_id: restaurantId,
+            status: ORDER_STATUS.CANCELLED,
+            cancelled_at: { $gte: start, $lt: end },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                date: '$cancelled_at',
+                format: '%Y-%m-%d',
+                timezone: BUSINESS_TIMEZONE,
+              },
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ])
       .session(session)
       .exec();
   }
@@ -102,14 +120,9 @@ export class OrderRepository implements OnModuleInit {
       .exec();
   }
 
-  async findQrReplay(
-    requestId: string,
-    qrTokenHash: string,
-    session?: ClientSession,
-  ): Promise<OrderRecord | null> {
+  async findQrReplay(requestId: string, qrTokenHash: string): Promise<OrderRecord | null> {
     return this.orders
       .findOne({ request_id: requestId, qr_token_hash: qrTokenHash, source: 'qr' })
-      .session(session ?? null)
       .lean<OrderRecord>()
       .exec();
   }
@@ -151,8 +164,9 @@ export class OrderRepository implements OnModuleInit {
     if (query.orderType !== undefined) filter.order_type = query.orderType;
     if (query.tableId !== undefined) filter.table_id = query.tableId;
     if (query.requestId !== undefined) filter.request_id = query.requestId;
-    if (query.createdFrom !== undefined && query.createdBefore !== undefined)
-      filter.created_at = { $gte: query.createdFrom, $lt: query.createdBefore };
+    if (query.created) filter.created_at = { $gte: query.created.start, $lt: query.created.end };
+    if (query.cancelled)
+      filter.cancelled_at = { $gte: query.cancelled.start, $lt: query.cancelled.end };
     const total = await this.orders.countDocuments(filter).exec();
     const skip = (query.page - 1) * query.limit;
     if (!Number.isSafeInteger(skip) || skip >= total) return { records: [], total };

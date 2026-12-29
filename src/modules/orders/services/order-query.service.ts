@@ -38,15 +38,16 @@ export class OrderQueryService {
       const tableId = query.table_id === undefined ? undefined : new Types.ObjectId(query.table_id);
       if (tableId && !(await this.tables.findInRestaurant(tableId, restaurantId)))
         throw missingOrderResource();
-      const period = reportPeriod(query.date);
+      const created = reportPeriod(query.date);
+      const cancelled = reportPeriod(query.cancelled_date);
       const page = await this.orders.listInRestaurant(restaurantId, {
         page: query.page,
         limit: query.limit,
         status: query.status,
         orderType: query.order_type,
         tableId,
-        createdFrom: period?.start,
-        createdBefore: period?.end,
+        created,
+        cancelled,
         requestId: query.request_id,
       });
       return {

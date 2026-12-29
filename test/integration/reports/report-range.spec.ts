@@ -20,7 +20,7 @@ const emptyMetrics = {
   cancelled_order_count: 0,
 };
 
-describe('Owner daily collected report over a consistent Mongo snapshot', () => {
+describe('Owner report range over a consistent Mongo snapshot', () => {
   let state: PaymentTestApp;
   beforeAll(async () => {
     state = await paymentTestApp();
@@ -33,7 +33,7 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
 
   async function report(scenario: OrderScenario, date = reportDate, actor = scenario.owner) {
     return state.request(
-      `/restaurants/${scenario.restaurantId}/reports/daily?date=${date}`,
+      `/restaurants/${scenario.restaurantId}/reports?from=${date}&to=${date}`,
       undefined,
       {
         token: actor.token,
@@ -117,16 +117,59 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
     expect(first.status).toBe(200);
     expect(first.data).toEqual({
       restaurant_id: scenario.restaurantId,
-      date: reportDate,
+      from: reportDate,
+      to: reportDate,
       timezone: 'Asia/Ho_Chi_Minh',
       currency: 'VND',
-      total_collected: 18_000,
-      cash_collected: 8_000,
-      bank_collected: 10_000,
-      paid_order_count: 2,
-      discount_total: 2_000,
-      cancelled_order_count: 1,
+      days: [
+        {
+          date: reportDate,
+          total_collected: 18_000,
+          cash_collected: 8_000,
+          bank_collected: 10_000,
+          paid_order_count: 2,
+          discount_total: 2_000,
+          cancelled_order_count: 1,
+        },
+      ],
     });
+    const payments = jest.spyOn(state.app.get(PaymentRepository), 'aggregateCompletedInPeriod');
+    const cancellations = jest.spyOn(state.app.get(OrderRepository), 'aggregateCancelledInPeriod');
+    const month = await state.request(
+      `/restaurants/${scenario.restaurantId}/reports?from=2026-12-01&to=2026-12-31`,
+      undefined,
+      { token: scenario.owner.token },
+    );
+    expect(month.status).toBe(200);
+    expect(payments).toHaveBeenCalledTimes(1);
+    expect(cancellations).toHaveBeenCalledTimes(1);
+    expect(month.data.days).toHaveLength(31);
+    const days = month.data.days;
+    if (!Array.isArray(days)) throw new Error('Missing days');
+    expect(days[0]).toEqual({ date: '2026-12-01', ...emptyMetrics });
+    expect(days[9]).toMatchObject({
+      date: '2026-12-10',
+      paid_order_count: 1,
+      total_collected: 10000,
+    });
+    expect(first.data.days).toEqual([days[10]]);
+    expect(days[11]).toMatchObject({
+      date: '2026-12-12',
+      paid_order_count: 1,
+      total_collected: 10000,
+    });
+    expect(days[30]).toEqual({ date: '2026-12-31', ...emptyMetrics });
+    const orders = `/restaurants/${scenario.restaurantId}/orders`;
+    const list = async (query: string) =>
+      state.request(orders + '?' + query, undefined, { token: scenario.owner.token });
+    expect((await list('status=cancelled&date=2026-12-11')).data.data).toEqual([]);
+    expect((await list('cancelled_date=2026-12-11&date=2026-12-01')).data.data).toMatchObject([
+      { id: toCancel.id },
+    ]);
+    expect(
+      (await list('status=cancelled&cancelled_date=2026-12-11')).data.pagination,
+    ).toMatchObject({ total: 1 });
+    expect((await list('cancelled_date=2026-12-12')).data.data).toEqual([]);
     expect((await state.checkout(scenario, cashOrder, cash)).status).toBe(200);
     expect((await state.checkout(scenario, bankOrder, bank)).status).toBe(200);
     expect((await report(scenario)).data).toEqual(first.data);
@@ -138,10 +181,11 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
     expect(result.status).toBe(200);
     expect(result.data).toEqual({
       restaurant_id: scenario.restaurantId,
-      date: '2000-01-01',
+      from: '2000-01-01',
+      to: '2000-01-01',
       timezone: 'Asia/Ho_Chi_Minh',
       currency: 'VND',
-      ...emptyMetrics,
+      days: [{ date: '2000-01-01', ...emptyMetrics }],
     });
   });
 
@@ -156,12 +200,12 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
     expect(
       (
         await state.request(
-          `/restaurants/${string(ownSecond.id)}/reports/daily?date=${reportDate}`,
+          `/restaurants/${string(ownSecond.id)}/reports?from=${reportDate}&to=${reportDate}`,
           undefined,
           { token: scenario.owner.token },
         )
       ).data,
-    ).toMatchObject({ restaurant_id: ownSecond.id, ...emptyMetrics });
+    ).toMatchObject({ restaurant_id: ownSecond.id, days: [emptyMetrics] });
     expect((await report(scenario, reportDate, staff)).status).toBe(403);
     expect((await report(scenario, reportDate, other.owner)).status).toBe(404);
     expect((await report(scenario, reportDate, admin)).status).toBe(404);
@@ -169,7 +213,7 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
     expect(
       (
         await state.request(
-          `/restaurants/${scenario.restaurantId}/reports/daily?date=${reportDate}`,
+          `/restaurants/${scenario.restaurantId}/reports?from=${reportDate}&to=${reportDate}`,
         )
       ).status,
     ).toBe(401);
@@ -193,23 +237,27 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
     ).toBe(200);
     const result = await report(scenario);
     expect(result.status).toBe(200);
-    expect(result.data).toMatchObject({ total_collected: 10_000, paid_order_count: 1 });
+    expect(result.data.days).toMatchObject([{ total_collected: 10_000, paid_order_count: 1 }]);
     expect((await report(scenario, reportDate, staff)).status).toBe(404);
   });
 
-  it('requires one valid calendar date and rejects all unsupported query fields', async () => {
+  it('requires two valid inclusive dates up to 31 days and rejects unsupported queries', async () => {
     const scenario = await state.scenario();
-    const path = `/restaurants/${scenario.restaurantId}/reports/daily`;
+    const path = `/restaurants/${scenario.restaurantId}/reports`;
     for (const query of [
       '',
-      '?date=',
-      '?date=2026-02-30',
-      '?date=1900-02-29',
-      '?date=2026-2-01',
-      '?date=2026-12-11T00:00:00Z',
-      '?date=2026-12-11&date=2026-12-12',
-      '?date=2026-12-11&page=1',
-      '?date=2026-12-11&restaurant_id=another',
+      '?date=2026-12-11',
+      '?from=2026-12-11',
+      '?to=2026-12-11',
+      '?from=2026-02-30&to=2026-03-01',
+      '?from=1900-02-28&to=1900-02-29',
+      '?from=2026-2-01&to=2026-02-11',
+      '?from=2026-12-11T00:00:00Z&to=2026-12-12',
+      '?from=2026-12-12&to=2026-12-11',
+      '?from=2026-12-01&to=2027-01-01',
+      '?from=2026-12-11&to=2026-12-11&to=2026-12-12',
+      '?from=2026-12-11&to=2026-12-11&page=1',
+      '?from=2026-12-11&to=2026-12-11&restaurant_id=another',
     ])
       expect(
         (await state.request(path + query, undefined, { token: scenario.owner.token })).status,
@@ -237,11 +285,13 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
       if (attempt === 0) {
         const valid = await report(scenario);
         expect(valid.status).toBe(200);
-        expect(valid.data).toMatchObject({
-          total_collected: Number.MAX_SAFE_INTEGER,
-          bank_collected: Number.MAX_SAFE_INTEGER,
-          paid_order_count: 1,
-        });
+        expect(valid.data.days).toMatchObject([
+          {
+            total_collected: Number.MAX_SAFE_INTEGER,
+            bank_collected: Number.MAX_SAFE_INTEGER,
+            paid_order_count: 1,
+          },
+        ]);
       }
     }
     const result = await report(scenario);
@@ -256,7 +306,7 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
     const pending = record((await state.pos(scenario)).data.order);
     const payments = state.app.get(PaymentRepository);
     const aggregate = payments.aggregateCompletedInPeriod.bind(payments);
-    const cancelledQuery = jest.spyOn(state.app.get(OrderRepository), 'countCancelledInPeriod');
+    const cancelledQuery = jest.spyOn(state.app.get(OrderRepository), 'aggregateCancelledInPeriod');
     const barrier = gate();
     let snapshotSession: ClientSession | undefined;
     jest.spyOn(payments, 'aggregateCompletedInPeriod').mockImplementationOnce(async (...args) => {
@@ -291,17 +341,19 @@ describe('Owner daily collected report over a consistent Mongo snapshot', () => 
       barrier.release();
       const snapshot = await reading;
       expect(snapshot.status).toBe(200);
-      expect(snapshot.data).toMatchObject(emptyMetrics);
+      expect(snapshot.data.days).toMatchObject([emptyMetrics]);
       expect(cancelledQuery.mock.calls[0]?.[3]).toBe(snapshotSession);
       const fresh = await report(scenario);
       expect(fresh.status).toBe(200);
-      expect(fresh.data).toMatchObject({
-        total_collected: 10_000,
-        cash_collected: 10_000,
-        bank_collected: 0,
-        paid_order_count: 1,
-        cancelled_order_count: 1,
-      });
+      expect(fresh.data.days).toMatchObject([
+        {
+          total_collected: 10_000,
+          cash_collected: 10_000,
+          bank_collected: 0,
+          paid_order_count: 1,
+          cancelled_order_count: 1,
+        },
+      ]);
     } finally {
       barrier.release();
       await reading;

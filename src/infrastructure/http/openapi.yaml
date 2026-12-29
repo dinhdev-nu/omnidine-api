@@ -3324,7 +3324,13 @@ paths:
         - name: date
           in: query
           required: false
-          description: Ngày tạo theo hằng Asia/Ho_Chi_Minh.
+          description: Ngày tạo theo Asia/Ho_Chi_Minh.
+          schema:
+            $ref: '#/components/schemas/Date'
+        - name: cancelled_date
+          in: query
+          required: false
+          description: Ngày hủy theo Asia/Ho_Chi_Minh. Nếu có date, đơn phải thỏa mãn cả hai ngày.
           schema:
             $ref: '#/components/schemas/Date'
         - name: request_id
@@ -4480,16 +4486,17 @@ paths:
           $ref: '#/components/responses/Error500'
         '503':
           $ref: '#/components/responses/Error503'
-  /restaurants/{restaurantId}/reports/daily:
+  /restaurants/{restaurantId}/reports:
     get:
-      operationId: dailyReport
+      operationId: reportRange
       tags:
         - Report
-      summary: Báo cáo thực thu một ngày
+      summary: Báo cáo thực thu theo từng ngày trong khoảng
       description: >-
-        total_collected=sum amount completed theo processed_at; cash_collected+bank_collected=total_collected;
-        paid_order_count=count payment; discount_total theo snapshot mỗi đơn một lần; cancelled_order_count theo
-        cancelled_at. Rỗng trả0, không doanh thu từ unpaid/cancelled.
+        Tối đa 31 ngày, bao gồm from và to theo Asia/Ho_Chi_Minh. Hai mốc bằng nhau trả một ngày.
+        Trả đủ các ngày theo thứ tự tăng dần, ngày trống có sáu chỉ tiêu bằng 0.
+        Cộng tiền và giảm giá của giao dịch hoàn tất theo processed_at, đếm hủy theo cancelled_at.
+        Không cộng đơn chưa thu hoặc giao dịch gửi lại.
       security:
         - BearerAuth: []
       x-roles:
@@ -4503,10 +4510,16 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/ObjectId'
-        - name: date
+        - name: from
           in: query
           required: true
-          description: Ngày bắt buộc, theo Asia/Ho_Chi_Minh.
+          description: Ngày đầu của kỳ báo cáo.
+          schema:
+            $ref: '#/components/schemas/Date'
+        - name: to
+          in: query
+          required: true
+          description: Ngày cuối của kỳ báo cáo, từ ngày bắt đầu đến tối đa 30 ngày sau.
           schema:
             $ref: '#/components/schemas/Date'
       responses:
@@ -4520,22 +4533,32 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/dailyReportResponse200'
+                $ref: '#/components/schemas/reportRangeResponse200'
               example:
                 success: true
                 statusCode: 200
                 message: Request was successful
                 data:
                   restaurant_id: 664f1a2b3c4d5e6f7a8b9001
-                  date: '2026-12-09'
+                  from: '2026-12-08'
+                  to: '2026-12-09'
                   timezone: Asia/Ho_Chi_Minh
                   currency: VND
-                  total_collected: 100000
-                  cash_collected: 100000
-                  bank_collected: 0
-                  paid_order_count: 1
-                  discount_total: 0
-                  cancelled_order_count: 0
+                  days:
+                    - date: '2026-12-08'
+                      total_collected: 0
+                      cash_collected: 0
+                      bank_collected: 0
+                      paid_order_count: 0
+                      discount_total: 0
+                      cancelled_order_count: 0
+                    - date: '2026-12-09'
+                      total_collected: 100000
+                      cash_collected: 100000
+                      bank_collected: 0
+                      paid_order_count: 1
+                      discount_total: 0
+                      cancelled_order_count: 0
                 correlationId: demo-request
                 timestamp: '2026-12-09T06:00:00.000Z'
         '400':
@@ -7391,13 +7414,16 @@ components:
         - order
         - table
         - idempotent
-    DailyReport:
+    ReportRange:
       type: object
       additionalProperties: false
+      required: [restaurant_id, from, to, timezone, currency, days]
       properties:
         restaurant_id:
           $ref: '#/components/schemas/ObjectId'
-        date:
+        from:
+          $ref: '#/components/schemas/Date'
+        to:
           $ref: '#/components/schemas/Date'
         timezone:
           type: string
@@ -7407,6 +7433,18 @@ components:
           type: string
           enum:
             - VND
+        days:
+          type: array
+          minItems: 1
+          maxItems: 31
+          items:
+            $ref: '#/components/schemas/ReportDay'
+    ReportDay:
+      type: object
+      additionalProperties: false
+      properties:
+        date:
+          $ref: '#/components/schemas/Date'
         total_collected:
           $ref: '#/components/schemas/Money'
         cash_collected:
@@ -7424,10 +7462,7 @@ components:
           minimum: 0
           maximum: 9007199254740991
       required:
-        - restaurant_id
         - date
-        - timezone
-        - currency
         - total_collected
         - cash_collected
         - bank_collected
@@ -9745,7 +9780,7 @@ components:
         - data
         - correlationId
         - timestamp
-    dailyReportResponse200:
+    reportRangeResponse200:
       type: object
       additionalProperties: false
       properties:
@@ -9761,7 +9796,7 @@ components:
           type: string
           maxLength: 500
         data:
-          $ref: '#/components/schemas/DailyReport'
+          $ref: '#/components/schemas/ReportRange'
         correlationId:
           type: string
           maxLength: 128

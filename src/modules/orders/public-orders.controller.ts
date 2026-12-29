@@ -15,7 +15,7 @@ export class PublicOrdersController {
 
   @Post()
   @HttpCode(201)
-  @ThrottleCustom('public-order', { limit: 20, ttl: 60_000 })
+  @ThrottleCustom('public-order', { limit: 'public_order_limit', ttl: 'public_order_ttl' })
   async create(
     @Body() dto: CreateQrOrderDto,
     @Res({ passthrough: true }) response: Response,
