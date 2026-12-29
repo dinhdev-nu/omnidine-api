@@ -4,6 +4,7 @@ import type { ClientSession } from 'mongoose';
 import { APP_CURRENCY } from 'src/config/business.constants';
 import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
+import { REQUEST_TIMEOUT_MS } from 'src/infrastructure/http/interceptors/request-timeout.interceptor';
 import { MongoTransactionService } from 'src/infrastructure/mongo/mongo-transaction.service';
 import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import { MenuItemRepository } from 'src/modules/menu/persistence/menu-item.repository';
@@ -51,6 +52,12 @@ function missing(): ApiException {
   return new ApiException(404, ERROR_CODES.NOT_FOUND, 'Order scope not found.');
 }
 
+function invalidQr(): ApiException {
+  return new ApiException(404, ERROR_CODES.NOT_FOUND, 'Table QR not found.', {
+    reason: 'QR_INVALID',
+  });
+}
+
 function unavailable(): ApiException {
   return new ApiException(503, ERROR_CODES.INTERNAL, 'Order creation is unavailable.', {
     reason: 'DEPENDENCY_UNAVAILABLE',
@@ -73,6 +80,8 @@ function numberCollision(error: unknown): boolean {
 
 @Injectable()
 export class OrderCreationService {
+  private readonly qrWrites = new Map<string, Promise<void>>();
+
   constructor(
     private readonly orders: OrderRepository,
     private readonly restaurants: RestaurantRepository,
@@ -184,74 +193,93 @@ export class OrderCreationService {
         throw conflict('IDEMPOTENCY_KEY_REUSED');
       return { acknowledgment: toPublicOrderAcknowledgment(order), idempotent: true };
     };
-    const replay = async (session?: ClientSession): Promise<QrCreateResponse | null> => {
-      const order = await this.orders.findQrReplay(requestId, tokenHash, session);
-      return order ? fromExisting(order) : null;
-    };
+    const deadline = Date.now() + REQUEST_TIMEOUT_MS / 2;
     return this.creationRetry(
       async () => {
-        const now = new Date();
-        const id = new Types.ObjectId();
-        const number = orderNumber(now);
-        return this.transactions.run(async (session) => {
-          const existing = await replay(session);
-          if (existing) return existing;
-          const table = await this.tables.findByQr(qrCode, session);
-          if (!table)
-            throw new ApiException(404, ERROR_CODES.NOT_FOUND, 'Table QR not found.', {
-              reason: 'QR_INVALID',
-            });
-          const scopedRequest = await this.orders.findByRequestInRestaurant(
-            table.restaurant_id,
-            requestId,
-            session,
-          );
-          if (scopedRequest) return fromExisting(scopedRequest);
-          const restaurant = await this.restaurants.findById(table.restaurant_id, session);
-          if (!restaurant || restaurant.deleted_at !== null || !restaurant.is_published)
-            throw missing();
-          if (!(await this.restaurants.touchActive(restaurant._id, session))) throw missing();
-          this.receiving(restaurant, table, 'qr');
-          const items = await this.snapshots(dto.items, restaurant._id, now, session);
-          if (!matchesOrderQuote(quote, restaurant, items)) throw conflict('QUOTE_CHANGED');
-          const totals = this.totals(items, restaurant);
-          if (!(await this.tables.claimAvailableTable(table._id, restaurant._id, id, session)))
-            throw conflict('TABLE_BUSY');
-          const tableSnapshot = { table_number: table.table_number, name: table.name };
-          const order = await this.orders.create(
-            {
-              ...this.baseOrder(id, number, restaurant, items, totals, now),
-              request_id: requestId,
-              request_fingerprint: fingerprint,
-              order_type: 'dine_in',
-              source: 'qr',
-              table_id: table._id,
-              table_snapshot: tableSnapshot,
-              status: 'pending',
-              customer_name: null,
-              customer_phone: null,
-              notes: dto.notes ?? null,
-              created_by_user_id: null,
-              confirmed_by_user_id: null,
-              confirmed_at: null,
-              qr_token_hash: tokenHash,
-              creation_ack_snapshot: {
-                id,
-                order_number: number,
-                table: tableSnapshot,
+        // Only a scheduling hint. Recheck the QR binding and all business rules in the transaction.
+        const restaurantId = await this.tables.restaurantForQr(qrCode);
+        if (!restaurantId) throw invalidQr();
+        return this.inQrTurn(restaurantId.toHexString(), async () => {
+          if (Date.now() >= deadline) throw unavailable();
+          const now = new Date();
+          const id = new Types.ObjectId();
+          const number = orderNumber(now);
+          return this.transactions.run(async (session) => {
+            const existing = await this.orders.findByRequestInRestaurant(
+              restaurantId,
+              requestId,
+              session,
+            );
+            if (existing) return fromExisting(existing);
+            const table = await this.tables.findByQr(qrCode, session);
+            if (!table || !table.restaurant_id.equals(restaurantId)) throw invalidQr();
+            const restaurant = await this.restaurants.findById(table.restaurant_id, session);
+            if (!restaurant || restaurant.deleted_at !== null || !restaurant.is_published)
+              throw missing();
+            if (!(await this.restaurants.touchActive(restaurant._id, session))) throw missing();
+            this.receiving(restaurant, table, 'qr');
+            const items = await this.snapshots(dto.items, restaurant._id, now, session);
+            if (!matchesOrderQuote(quote, restaurant, items)) throw conflict('QUOTE_CHANGED');
+            const totals = this.totals(items, restaurant);
+            if (!(await this.tables.claimAvailableTable(table._id, restaurant._id, id, session)))
+              throw conflict('TABLE_BUSY');
+            const tableSnapshot = { table_number: table.table_number, name: table.name };
+            const order = await this.orders.create(
+              {
+                ...this.baseOrder(id, number, restaurant, items, totals, now),
+                request_id: requestId,
+                request_fingerprint: fingerprint,
+                order_type: 'dine_in',
+                source: 'qr',
+                table_id: table._id,
+                table_snapshot: tableSnapshot,
                 status: 'pending',
-                total_amount: totals.totalAmount,
-                currency: APP_CURRENCY,
-                created_at: now,
+                customer_name: null,
+                customer_phone: null,
+                notes: dto.notes ?? null,
+                created_by_user_id: null,
+                confirmed_by_user_id: null,
+                confirmed_at: null,
+                qr_token_hash: tokenHash,
+                creation_ack_snapshot: {
+                  id,
+                  order_number: number,
+                  table: tableSnapshot,
+                  status: 'pending',
+                  total_amount: totals.totalAmount,
+                  currency: APP_CURRENCY,
+                  created_at: now,
+                },
               },
-            },
-            session,
-          );
-          return { acknowledgment: toPublicOrderAcknowledgment(order), idempotent: false };
+              session,
+            );
+            return { acknowledgment: toPublicOrderAcknowledgment(order), idempotent: false };
+          });
         });
       },
-      () => replay(),
+      async () => {
+        // Old QR codes can still replay their immutable acknowledgment after rotation.
+        const order = await this.orders.findQrReplay(requestId, tokenHash);
+        return order ? fromExisting(order) : null;
+      },
     );
+  }
+
+  // Simultaneous QR transactions all write the same restaurant version. Wait before starting
+  // a snapshot, never while holding a session. MongoDB still arbitrates across processes.
+  private async inQrTurn(key: string, create: () => Promise<QrCreateResponse>) {
+    const previous = this.qrWrites.get(key) ?? Promise.resolve();
+    const result = previous.then(create);
+    const done = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.qrWrites.set(key, done);
+    try {
+      return await result;
+    } finally {
+      if (this.qrWrites.get(key) === done) this.qrWrites.delete(key);
+    }
   }
 
   private receiving(

@@ -8,6 +8,7 @@ import { ERROR_CODES } from 'src/infrastructure/http/constants/error-codes';
 import { SKIP_THROTTLE_KEY } from 'src/infrastructure/http/decorators/skip-throttle.decorator';
 import { ApiException } from 'src/infrastructure/http/exceptions/api.exception';
 import { ThrottleCounterStore } from './throttle-counter.store';
+import type { QuotaValue } from './throttle-custom.decorator';
 import type { ThrottleCounterRecord } from './throttle-counter.store';
 
 interface Quota {
@@ -43,8 +44,12 @@ export class IpThrottleGuard implements CanActivate {
     });
     const customName = this.reflector.getAllAndOverride<string>(CUSTOM_NAME, targets);
     if (customName) {
-      const limit = this.reflector.getAllAndOverride<number>(CUSTOM_LIMIT, targets);
-      const ttl = this.reflector.getAllAndOverride<number>(CUSTOM_TTL, targets);
+      const resolve = (metadata: string) => {
+        const value = this.reflector.getAllAndOverride<QuotaValue>(metadata, targets);
+        return typeof value === 'string' ? throttling[value] : value;
+      };
+      const limit = resolve(CUSTOM_LIMIT);
+      const ttl = resolve(CUSTOM_TTL);
       if (typeof limit !== 'number' || typeof ttl !== 'number') {
         throw new ApiException(500, ERROR_CODES.INTERNAL, 'Invalid throttle configuration');
       }

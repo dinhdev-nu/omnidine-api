@@ -189,7 +189,13 @@ Checkout mới trả 201; retry cùng key/actor/payload trả 200 với `idempot
 
 `GET /restaurants/{slug}/pos/init` dành cho Owner hoặc Staff active đã chấp nhận lời mời, tại nhà hàng chưa archive. API trả role/capabilities, receiving, category active, món chưa archive trong category active và bàn active; giữ món unavailable để hiển thị, không cắt ngầm danh sách. Publication không chặn POS; đóng nhận đơn/suspend vẫn đọc được init cùng lý do không nhận đơn.
 
-`GET /restaurants/{restaurantId}/reports/daily?date=YYYY-MM-DD` chỉ Owner, kể cả nhà hàng đã archive. Sáu chỉ tiêu dùng completed Payment theo `processed_at`, discount của Order đã thu và Order hủy theo `cancelled_at`, trong cùng snapshot Mongo. Ngày tính theo Asia/Ho_Chi_Minh, thời điểm lưu UTC; ngày rỗng trả 0, không cộng đơn chưa thu hoặc replay. Tổng tiền vượt safe integer bị từ chối thay vì trả số đã mất độ chính xác.
+`GET /restaurants/{restaurantId}/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` chỉ dành cho Owner, kể cả khi nhà hàng đã archive. Hai ngày đều bắt buộc, bao gồm hai đầu và tối đa 31 ngày theo Asia/Ho_Chi_Minh. Đặt `from=to` để lấy một ngày. `days` tăng dần, đủ cả ngày rỗng với sáu chỉ tiêu bằng 0. Hai phép tổng hợp cho cả kỳ trong cùng snapshot Mongo dùng Payment completed theo `processed_at`, discount của Order đã thu và Order hủy theo `cancelled_at`. Đơn chưa thu và replay không tăng doanh thu. Tổng tiền vượt safe integer bị từ chối.
+
+`GET /restaurants/{restaurantId}/orders` hỗ trợ `cancelled_date=YYYY-MM-DD` theo ngày hủy. `date` vẫn lọc theo ngày tạo. Khi truyền cả hai, đơn phải thỏa cả hai điều kiện.
+
+`POST /public/orders` mặc định cho phép 120 lượt mỗi IP trong 60 giây, kể cả yêu cầu gửi lại. Điều chỉnh bằng `THROTTLE_PUBLIC_ORDER_LIMIT` và `THROTTLE_PUBLIC_ORDER_TTL` (mili giây). Giới hạn IP toàn hệ thống vẫn áp dụng. Khi gặp 429, chờ theo `Retry-After` trước khi gửi lại với cùng `request_id`.
+
+Mỗi tiến trình BE xếp lượt tạo đơn QR theo từng nhà hàng trước khi mở giao dịch để giảm xung đột trên phiên bản nhà hàng. Nếu đã chờ quá nửa thời hạn HTTP, BE đối soát đơn đã ghi trước khi trả 503. Mã bàn, thực đơn và giá được kiểm tra lại trong giao dịch. MongoDB vẫn kiểm soát tranh chấp giữa các tiến trình và với POS. Khi tăng số tiến trình, cần đo lại tải thực tế trên cùng nhà hàng.
 
 Admin dùng `/admin/users`, `/admin/restaurants` để đọc metadata có paging/filter. PATCH `/admin/users/{userId}/status` nhận `action=lock|unlock` và reason: lock cùng revoke toàn bộ session trong một transaction; unlock đưa về active nếu đã verify, nếu chưa thì pending. Cấm target chính mình hoặc Admin khác. PATCH `/admin/restaurants/{restaurantId}/status` nhận `status=active|suspended` và reason; ghi audit, giữ nguyên cờ Owner và ownership. Suspend chặn đơn mới/tăng khối lượng, vẫn cho nhân sự hợp lệ hoàn tất phần đã nhận.
 

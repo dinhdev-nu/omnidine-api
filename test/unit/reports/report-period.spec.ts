@@ -1,4 +1,4 @@
-import { reportPeriod } from 'src/modules/reports/domain/report-period';
+import { reportPeriod, reportRange } from 'src/modules/reports/domain/report-period';
 
 describe('Business day for orders, payments and daily reports', () => {
   it('leaves optional list filters unbounded when the date is omitted', () => {
@@ -25,4 +25,20 @@ describe('Business day for orders, payments and daily reports', () => {
     '2026-01-00',
     '2026-12-11T00:00:00Z',
   ])('rejects the invalid calendar date %s', (date) => expect(reportPeriod(date)).toBeUndefined());
+});
+
+describe('Inclusive report range', () => {
+  it('lists dates across years with the correct exclusive end in UTC', () => {
+    const range = reportRange('2026-12-31', '2027-01-02');
+    expect(range?.dates).toEqual(['2026-12-31', '2027-01-01', '2027-01-02']);
+    expect(range?.start.toISOString()).toBe('2026-12-30T17:00:00.000Z');
+    expect(range?.end.toISOString()).toBe('2027-01-02T17:00:00.000Z');
+  });
+  it('accepts one day, leap days and 31 days but rejects longer, invalid or reversed ranges', () => {
+    expect(reportRange('2024-02-29', '2024-02-29')?.dates).toEqual(['2024-02-29']);
+    expect(reportRange('2024-02-01', '2024-03-02')?.dates).toHaveLength(31);
+    expect(reportRange('2024-02-01', '2024-03-03')).toBeUndefined();
+    expect(reportRange('2023-02-29', '2023-03-01')).toBeUndefined();
+    expect(reportRange('2026-12-03', '2026-12-01')).toBeUndefined();
+  });
 });

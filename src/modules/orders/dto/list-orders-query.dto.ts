@@ -26,6 +26,11 @@ export class ListOrdersQueryDto extends PaginationQueryDto {
   declare date?: string;
 
   @ValidateIf((_object: unknown, value: unknown): boolean => value !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u)
+  @IsISO8601({ strict: true, strictSeparator: true })
+  declare cancelled_date?: string;
+
+  @ValidateIf((_object: unknown, value: unknown): boolean => value !== undefined)
   @Transform(({ value }: { value: unknown }): unknown =>
     typeof value === 'string' ? value.toLowerCase() : value,
   )

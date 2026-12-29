@@ -8,14 +8,20 @@ import type { AuthActor } from 'src/modules/auth/types/auth.types';
 import { OrderRepository } from 'src/modules/orders/persistence/order.repository';
 import { PaymentRepository } from 'src/modules/payments/persistence/payment.repository';
 import { RestaurantAccessService } from 'src/modules/restaurants/access/restaurant-access.service';
-import { reportPeriod } from './domain/report-period';
-import type { DailyReportQueryDto } from './dto/daily-report-query.dto';
+import { reportRange } from './domain/report-period';
+import type { ReportRangeQueryDto } from './dto/report-range-query.dto';
 
-export interface DailyReportResponse {
+export interface ReportRangeResponse {
   restaurant_id: string;
-  date: string;
+  from: string;
+  to: string;
   timezone: typeof BUSINESS_TIMEZONE;
   currency: typeof APP_CURRENCY;
+  days: ReportDay[];
+}
+
+interface ReportDay {
+  date: string;
   total_collected: number;
   cash_collected: number;
   bank_collected: number;
@@ -33,18 +39,18 @@ export class ReportsService {
     private readonly transactions: MongoTransactionService,
   ) {}
 
-  async daily(
+  async range(
     actor: AuthActor,
     restaurantId: Types.ObjectId,
-    query: DailyReportQueryDto,
-  ): Promise<DailyReportResponse> {
-    const period = reportPeriod(query.date);
+    query: ReportRangeQueryDto,
+  ): Promise<ReportRangeResponse> {
+    const period = reportRange(query.from, query.to);
     if (!period)
-      throw new ApiException(400, ERROR_CODES.VALIDATION, 'Invalid report date.', {
+      throw new ApiException(400, ERROR_CODES.VALIDATION, 'Invalid report range.', {
         reason: 'INVALID_PAYLOAD',
       });
     try {
-      return await this.transactions.run<DailyReportResponse>(async (session) => {
+      return await this.transactions.run<ReportRangeResponse>(async (session) => {
         await this.access.resolve(actor, restaurantId, ['reports:read'], session);
         const collected = await this.payments.aggregateCompletedInPeriod(
           restaurantId,
@@ -52,28 +58,37 @@ export class ReportsService {
           period.end,
           session,
         );
-        const cancelled = await this.orders.countCancelledInPeriod(
+        const cancelled = await this.orders.aggregateCancelledInPeriod(
           restaurantId,
           period.start,
           period.end,
           session,
         );
+        const paymentsByDay = new Map(collected.map((row) => [row.date, row]));
+        const cancelledByDay = new Map(cancelled.map((row) => [row._id, row.count]));
         return {
           restaurant_id: restaurantId.toHexString(),
-          date: query.date,
+          from: query.from,
+          to: query.to,
           timezone: BUSINESS_TIMEZONE,
           currency: APP_CURRENCY,
-          total_collected: collected.totalCollected,
-          cash_collected: collected.cashCollected,
-          bank_collected: collected.bankCollected,
-          paid_order_count: collected.paidOrderCount,
-          discount_total: collected.discountTotal,
-          cancelled_order_count: cancelled,
+          days: period.dates.map((date) => {
+            const totals = paymentsByDay.get(date);
+            return {
+              date,
+              total_collected: totals?.totalCollected ?? 0,
+              cash_collected: totals?.cashCollected ?? 0,
+              bank_collected: totals?.bankCollected ?? 0,
+              paid_order_count: totals?.paidOrderCount ?? 0,
+              discount_total: totals?.discountTotal ?? 0,
+              cancelled_order_count: cancelledByDay.get(date) ?? 0,
+            };
+          }),
         };
       });
     } catch (error: unknown) {
       if (error instanceof ApiException) throw error;
-      throw new ApiException(503, ERROR_CODES.INTERNAL, 'Daily report service is unavailable.', {
+      throw new ApiException(503, ERROR_CODES.INTERNAL, 'Report service is unavailable.', {
         reason: 'DEPENDENCY_UNAVAILABLE',
       });
     }

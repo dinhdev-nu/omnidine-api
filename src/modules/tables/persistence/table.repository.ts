@@ -34,6 +34,14 @@ export class TableRepository implements OnModuleInit {
       .exec();
   }
 
+  async restaurantForQr(qrCode: string): Promise<Types.ObjectId | undefined> {
+    const table = await this.tables
+      .findOne({ qr_code: qrCode }, { restaurant_id: 1, _id: 0 })
+      .lean<Pick<TableRecord, 'restaurant_id'>>()
+      .exec();
+    return table?.restaurant_id;
+  }
+
   async findByQr(qrCode: string, session?: ClientSession): Promise<TableRecord | null> {
     return this.tables
       .findOne({ qr_code: qrCode })
