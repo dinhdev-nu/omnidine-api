@@ -1,6 +1,6 @@
 # OmniDine API
 
-NestJS modular monolith cho SaaS nhiều nhà hàng. [OpenAPI 1.0.0](src/infrastructure/http/openapi.yaml) đi cùng repo. [Tài liệu hệ thống](../docs/README.md) nằm cạnh hai repo BE và FE trong workspace.
+NestJS modular monolith cho SaaS nhiều nhà hàng. Hợp đồng [OmniDine API v3.0.0](src/infrastructure/http/openapi.yaml) dùng chuẩn OpenAPI 3.0.3. [Tài liệu hệ thống](../docs/README.md) nằm cạnh hai repo BE và FE trong workspace.
 
 ## Chạy lần đầu
 

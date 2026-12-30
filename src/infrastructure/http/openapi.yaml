@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OmniDine SaaS MVP API
-  version: 1.0.0
+  version: 3.0.0
   description: >-
     Hợp đồng API OmniDine SaaS MVP. Đọc 04-API-SPECIFICATION.md và SRS cho state
     policy/precision/transaction. Input strict; actor/scope/price lấy từ server. PATCH ít nhất một field có nghĩa. Danh sách
