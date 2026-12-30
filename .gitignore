@@ -61,6 +61,10 @@ docs.txt
 
 # Tests and fixtures are versioned to make development checks reproducible.
 
+# Local agent instructions and skills
+/AGENTS.md
+/.agents/
+
 # Local documentation: keep the shared-docs index
 /docs/*
 !/docs/README.md
